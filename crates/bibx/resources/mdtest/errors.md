@@ -25,7 +25,8 @@ $ bibx frobnicate
 ```text
 error: unrecognized subcommand 'frobnicate'
 
-Usage: bibx <COMMAND>
+Usage: bibx [OPTIONS]
+       bibx <COMMAND>
 
 For more information, try '--help'.
 ```

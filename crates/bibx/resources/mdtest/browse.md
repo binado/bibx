@@ -3,30 +3,115 @@
 ## Help
 
 ```console
-$ bibx browse -h
+$ bibx -h
 ```
 
 `stdout`:
 
 ```text
-Browse a bibliography interactively, copy citation keys, and open papers
+Manage and validate a BibTeX file from the command line
 
-Usage: bibx browse [OPTIONS]
+Usage: bibx [OPTIONS]
+       bibx <COMMAND>
+
+Commands:
+  add     Fetch an entry from a provider and append it to the bib file
+  remove  Delete one entry from the bib file
+  list    List the entries of the bib file
+  show    Print one entry as stored in the bib file
+  check   Check the bib file for syntax errors and duplicate citation keys, eprints and DOIs
+  pull    Write a submitted arXiv bibliography to stdout
+  help    Print this message or the help of the given subcommand(s)
 
 Options:
-  -f, --file <FILE>  BibTeX file to use. Falls back to the only *.bib file in the current directory [env: BIBX_FILE=]
+  -f, --file <FILE>  BibTeX file to browse. Defaults to BIBX_FILE or the only *.bib in the current directory
   -h, --help         Print help (see more with '--help')
+  -V, --version      Print version
 ```
 
-## Requires an interactive terminal
+## Plain bibx requires an interactive terminal
+
+`refs.bib`:
+
+```bibtex
+@misc{example}
+```
 
 ```console
-$ bibx browse -f refs.bib
+$ bibx
 ? 1
 ```
 
 `stderr`:
 
 ```text
-error: browse requires an interactive terminal on stdin and stderr
+error: the bibliography browser requires an interactive terminal on stdin and stderr
+```
+
+## Choosing the file
+
+`a.bib`:
+
+```bibtex
+@misc{a}
+```
+
+`b.bib`:
+
+```bibtex
+@misc{b}
+```
+
+### BIBX_FILE chooses the file
+
+```console
+$ BIBX_FILE=a.bib bibx
+? 1
+```
+
+`stderr`:
+
+```text
+error: the bibliography browser requires an interactive terminal on stdin and stderr
+```
+
+### An empty BIBX_FILE is a usage error
+
+```console
+$ BIBX_FILE= bibx
+? 2
+```
+
+`stderr`:
+
+```text
+error: a value is required for '--file <FILE>' but none was supplied
+
+For more information, try '--help'.
+```
+
+### A flag beats an empty BIBX_FILE
+
+```console
+$ BIBX_FILE= bibx -f a.bib
+? 1
+```
+
+`stderr`:
+
+```text
+error: the bibliography browser requires an interactive terminal on stdin and stderr
+```
+
+## An explicit file also launches the browser
+
+```console
+$ bibx -f refs.bib
+? 1
+```
+
+`stderr`:
+
+```text
+error: the bibliography browser requires an interactive terminal on stdin and stderr
 ```

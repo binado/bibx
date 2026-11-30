@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use anyhow::Context;
 use bibx_core::{BibFile, Target, resolve_file};
-use clap::Args;
+use clap::{Args, FromArgMatches};
 
 #[derive(Debug, Args)]
 pub(crate) struct FileArgs {
@@ -21,6 +21,16 @@ pub(crate) struct FileArgs {
 }
 
 impl FileArgs {
+    /// `file`, or else what a command without a flag would get from the environment,
+    /// including clap's usage error for an invalid value.
+    fn flag_or_env(file: Option<PathBuf>) -> Result<Self, clap::Error> {
+        if file.is_some() {
+            return Ok(Self { file });
+        }
+        let command = Self::augment_args(clap::Command::new("bibx"));
+        Self::from_arg_matches(&command.try_get_matches_from(["bibx"])?)
+    }
+
     fn target(&self) -> anyhow::Result<Target> {
         let cwd = std::env::current_dir()?;
         Ok(resolve_file(self.file.as_deref(), &cwd)?)

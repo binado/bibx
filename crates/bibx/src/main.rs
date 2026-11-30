@@ -11,13 +11,13 @@ use cli::{Cli, Command};
 
 fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     match cli.cmd {
-        Command::Add(args) => commands::add::run(args),
-        Command::Remove(args) => commands::remove::run(args),
-        Command::List(args) => commands::list::run(args),
-        Command::Browse(args) => commands::browse::run(args),
-        Command::Show(args) => commands::show::run(args),
-        Command::Check(args) => return commands::check::run(args),
-        Command::Pull(args) => commands::pull::run(args),
+        None => commands::browse::run(cli.file),
+        Some(Command::Add(args)) => commands::add::run(args),
+        Some(Command::Remove(args)) => commands::remove::run(args),
+        Some(Command::List(args)) => commands::list::run(args),
+        Some(Command::Show(args)) => commands::show::run(args),
+        Some(Command::Check(args)) => return commands::check::run(args),
+        Some(Command::Pull(args)) => commands::pull::run(args),
     }?;
     Ok(ExitCode::SUCCESS)
 }
