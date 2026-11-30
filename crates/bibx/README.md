@@ -5,6 +5,7 @@ Inspect, check and edit BibTeX files from the command line, and pull submitted b
 ```sh
 bibx add arxiv:hep-th/9711200     # fetch from INSPIRE, append, and print the entry
 bibx list --sort year             # table; --format json for scripts
+bibx browse -f refs.bib           # find papers and copy citation keys
 bibx show Maldacena:1997re        # original entry text
 bibx remove Maldacena:1997re
 bibx check -f refs.bib            # syntax errors and duplicate keys

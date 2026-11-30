@@ -1,6 +1,9 @@
 //! LaTeX to Unicode, for showing and ordering values. Decoded text is never written back.
 
-use biblatex::{Bibliography, ChunksExt, Pair, RawBibliography, RawChunk, RawEntry, Spanned};
+use biblatex::{
+    Bibliography, ChunksExt, ChunksRef, Pair, Person, RawBibliography, RawChunk, RawEntry, Spanned,
+    Type,
+};
 
 /// biblatex picks the parse mode and resolves cross-references by field name, so the value
 /// goes under a name that means nothing to it.
@@ -11,6 +14,20 @@ const FIELD: &str = "x";
 ///
 /// Math, unknown commands and `~` are kept. Line breaks may remain in the result.
 pub(crate) fn decode(latex: &str) -> Option<String> {
+    with_chunks(latex, |chunks| chunks.format_verbatim())
+}
+
+pub(crate) fn decode_authors(latex: &str) -> Option<(String, Option<String>)> {
+    with_chunks(latex, |chunks| {
+        let first = Vec::<Person>::from_chunks(chunks)
+            .ok()
+            .and_then(|authors| authors.into_iter().next())
+            .map(|author| author.name);
+        (chunks.format_verbatim(), first)
+    })
+}
+
+fn with_chunks<T>(latex: &str, read: impl FnOnce(ChunksRef<'_>) -> T) -> Option<T> {
     // Built by hand so that the value cannot close a wrapper and add fields.
     let value = vec![Spanned::zero(RawChunk::Normal(latex))];
     let entry = RawEntry {
@@ -24,7 +41,7 @@ pub(crate) fn decode(latex: &str) -> Option<String> {
         abbreviations: Vec::new(),
     })
     .ok()?;
-    Some(bibliography.get("")?.get(FIELD)?.format_verbatim())
+    Some(read(bibliography.get("")?.get(FIELD)?))
 }
 
 #[cfg(test)]

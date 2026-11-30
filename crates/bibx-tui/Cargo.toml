@@ -1,0 +1,22 @@
+[package]
+name = "bibx-tui"
+description = "Interactive terminal browser behind the bibx CLI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bibtex", "bibliography", "tui"]
+categories = ["command-line-interface", "science"]
+include = ["src/**", "README.md", "LICENSE"]
+
+[dependencies]
+anyhow.workspace = true
+bibx-core.workspace = true
+crossterm.workspace = true
+open.workspace = true
+ratatui.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+arboard.workspace = true

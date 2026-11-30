@@ -7,7 +7,7 @@ semver_check = false
 [[package]]
 name = "bibx"
 # The libraries are what bibx ships; their commits belong in the CLI changelog.
-changelog_include = ["bibx-core", "bibx-parser"]
+changelog_include = ["bibx-core", "bibx-parser", "bibx-tui"]
 
 # Test-only harness; never versioned, tagged or published.
 [[package]]
