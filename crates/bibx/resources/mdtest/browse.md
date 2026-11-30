@@ -48,6 +48,61 @@ $ bibx
 error: the bibliography browser requires an interactive terminal on stdin and stderr
 ```
 
+## Choosing the file
+
+`a.bib`:
+
+```bibtex
+@misc{a}
+```
+
+`b.bib`:
+
+```bibtex
+@misc{b}
+```
+
+### BIBX_FILE chooses the file
+
+```console
+$ BIBX_FILE=a.bib bibx
+? 1
+```
+
+`stderr`:
+
+```text
+error: the bibliography browser requires an interactive terminal on stdin and stderr
+```
+
+### An empty BIBX_FILE is a usage error
+
+```console
+$ BIBX_FILE= bibx
+? 2
+```
+
+`stderr`:
+
+```text
+error: a value is required for '--file <FILE>' but none was supplied
+
+For more information, try '--help'.
+```
+
+### A flag beats an empty BIBX_FILE
+
+```console
+$ BIBX_FILE= bibx -f a.bib
+? 1
+```
+
+`stderr`:
+
+```text
+error: the bibliography browser requires an interactive terminal on stdin and stderr
+```
+
 ## An explicit file also launches the browser
 
 ```console
