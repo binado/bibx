@@ -2,6 +2,7 @@ mod platform;
 
 use std::io::{self, IsTerminal};
 use std::ops::ControlFlow;
+use std::{panic, thread};
 
 use anyhow::{Context, ensure};
 use bibx_core::ops::browse::{Bibliography, Paper, Sort, browse};
@@ -42,6 +43,7 @@ pub fn run(args: FileArgs) -> anyhow::Result<()> {
 
     terminal::enable_raw_mode().context("enabling raw mode for browse")?;
     let _screen = Screen;
+    restore_on_panic();
     let mut stderr = io::stderr();
     execute!(stderr, EnterAlternateScreen).context("entering the alternate screen")?;
     let mut terminal = Terminal::new(CrosstermBackend::new(stderr))?;
@@ -59,10 +61,31 @@ struct Screen;
 
 impl Drop for Screen {
     fn drop(&mut self) {
-        let _ = terminal::disable_raw_mode();
-        let _ = execute!(io::stderr(), LeaveAlternateScreen);
-        let _ = execute!(io::stderr(), Show);
+        // The panic hook has already restored. Doing it again can move the cursor back over
+        // the panic message.
+        if !thread::panicking() {
+            restore();
+        }
     }
+}
+
+fn restore() {
+    let _ = terminal::disable_raw_mode();
+    let _ = execute!(io::stderr(), LeaveAlternateScreen);
+    let _ = execute!(io::stderr(), Show);
+}
+
+/// Restores the terminal before a panic is reported, so that the message stays on screen.
+/// A panic on another thread leaves the browser running, so it prints nothing over it.
+fn restore_on_panic() {
+    let ui = thread::current().id();
+    let report = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        if thread::current().id() == ui {
+            restore();
+            report(info);
+        }
+    }));
 }
 
 #[derive(Default)]
@@ -218,12 +241,17 @@ impl Browser {
     fn draw(&mut self, frame: &mut Frame<'_>, filename: &str) {
         let skipped = self.bib.skipped;
         let warning = u16::from(skipped > 0);
+        let message = wrapped(
+            self.status.as_deref().unwrap_or_default(),
+            frame.area().width,
+        );
+        let message_height = u16::try_from(message.len()).unwrap_or(u16::MAX).max(1);
         let [header, warning_area, filter, body, status, guide] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(warning),
             Constraint::Length(1),
             Constraint::Min(0),
-            Constraint::Length(1),
+            Constraint::Length(message_height),
             Constraint::Length(1),
         ])
         .areas(frame.area());
@@ -284,11 +312,29 @@ impl Browser {
                 frame.render_stateful_widget(list, body, &mut self.list);
             }
         }
-        if let Some(message) = &self.status {
-            frame.render_widget(Paragraph::new(message.as_str()), status);
-        }
+        frame.render_widget(Paragraph::new(message), status);
         frame.render_widget(Paragraph::new(keys), guide);
     }
+}
+
+/// Breaks at the exact width, so that the line count is known and no text is cut off.
+fn wrapped(text: &str, width: u16) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    for source in text.lines() {
+        let mut line = String::new();
+        let mut used = 0;
+        for ch in source.chars() {
+            let columns = Span::raw(ch.to_string()).width();
+            if used + columns > usize::from(width) && !line.is_empty() {
+                lines.push(Line::from(std::mem::take(&mut line)));
+                used = 0;
+            }
+            line.push(ch);
+            used += columns;
+        }
+        lines.push(Line::from(line));
+    }
+    lines
 }
 
 fn selected_style() -> Style {
@@ -326,7 +372,7 @@ fn open_provider(desktop: &mut impl platform::Actions, name: &str, url: Option<&
         None => format!("No {name} link for this paper"),
         Some(url) => match desktop.open(url) {
             Ok(()) => format!("Opened {name}"),
-            Err(err) => format!("Could not open {name}: {err:#}"),
+            Err(err) => format!("Could not open {name} at {url}\n{err:#}"),
         },
     }
 }
@@ -441,6 +487,29 @@ mod tests {
         desktop.fail = false;
         assert!(key(&mut app, &mut desktop, Enter));
         assert_eq!(desktop.copied, ["Exact:Key", "Exact:Key"]);
+    }
+
+    #[test]
+    fn long_status_messages_are_shown_in_full() {
+        let mut app = browser();
+        let url = format!("https://inspirehep.net/literature?q={}", "a".repeat(100));
+        let mut desktop = FakeDesktop {
+            fail: true,
+            ..Default::default()
+        };
+        app.status = Some(open_provider(&mut desktop, "INSPIRE", Some(&url)));
+        let mut terminal = Terminal::new(TestBackend::new(40, 16)).unwrap();
+        terminal.draw(|frame| app.draw(frame, "refs.bib")).unwrap();
+        let screen: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        let screen = screen.replace(' ', "");
+        assert!(screen.contains(&url));
+        assert!(screen.contains("browserunavailable"));
     }
 
     #[test]

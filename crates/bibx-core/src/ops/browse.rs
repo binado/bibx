@@ -1,5 +1,6 @@
 use std::cmp::Reverse;
 
+use biblatex::{Chunk, Date, DateValue, Spanned};
 use url::Url;
 
 use super::list::Value;
@@ -28,8 +29,11 @@ pub struct Paper {
     title_folded: String,
     authors_folded: String,
     first_author: Option<String>,
-    date: Option<(u16, u8, u8)>,
+    date: Option<DateKey>,
 }
+
+/// Year, month and day, ordered so that a missing part comes before any value of it.
+type DateKey = (i32, Option<u8>, Option<u8>);
 
 #[derive(Debug)]
 pub struct Bibliography {
@@ -46,18 +50,8 @@ pub fn browse(file: &BibFile) -> Bibliography {
             let field = |name| Value::from_entry(&file.src, entry, name);
             let title = field("title").map_or_else(String::new, |v| v.decoded().into_owned());
             let (authors, first_author) = field("author").map(|v| v.authors()).unwrap_or_default();
-            let year = field("year")
-                .map(|v| v.raw().to_owned())
-                .unwrap_or_default();
-            let date = field("date")
-                .and_then(|v| parse_date(v.raw()))
-                .or_else(|| parse_year(&year).map(|year| (year, 0, 0)));
-            let year = if year.is_empty() {
-                date.map(|(year, _, _)| format!("{year:04}"))
-                    .unwrap_or_default()
-            } else {
-                year
-            };
+            let decoded = |name| field(name).map(|v| v.decoded().into_owned());
+            let (year, date) = year_and_date(decoded("date"), decoded("year"));
             let url = field("url").and_then(|v| Identifier::from_url(v.raw()).ok());
             let eprint = field("eprint").map(|v| normalize_eprint(v.raw()));
             let doi = field("doi").map(|v| normalize_doi(v.raw()));
@@ -123,31 +117,34 @@ impl Bibliography {
     }
 }
 
-fn parse_year(value: &str) -> Option<u16> {
-    (value.len() == 4 && value.bytes().all(|b| b.is_ascii_digit()))
-        .then(|| value.parse().ok())
-        .flatten()
+/// The year to show and the date to order by, both taken from the same field: a `date`
+/// that parses, else `year`. Text that does not parse is shown as it is.
+fn year_and_date(date: Option<String>, year: Option<String>) -> (String, Option<DateKey>) {
+    if let Some(parsed) = date.as_deref().and_then(parse_date) {
+        return (format!("{:04}", parsed.0), Some(parsed));
+    }
+    let text = year
+        .filter(|year| !year.is_empty())
+        .or(date)
+        .unwrap_or_default();
+    let parsed = parse_date(&text);
+    (text, parsed)
 }
 
-fn parse_date(value: &str) -> Option<(u16, u8, u8)> {
-    let mut parts = value.split('-');
-    let year = parse_year(parts.next()?)?;
-    let part = |value: &str, max| {
-        let number: u8 = value.parse().ok()?;
-        (value.len() == 2
-            && value.bytes().all(|b| b.is_ascii_digit())
-            && (1..=max).contains(&number))
-        .then_some(number)
+/// The date as `biblatex` reads it. A range counts as its start, or its end if open there.
+fn parse_date(text: &str) -> Option<DateKey> {
+    // `Date::parse` can panic on non-ASCII digits and on unspecified (`X`) dates.
+    if !text.is_ascii() || text.contains(['x', 'X']) {
+        return None;
+    }
+    let chunks = [Spanned::zero(Chunk::Normal(text.to_owned()))];
+    let start = match Date::parse(&chunks).ok()?.value {
+        DateValue::At(date)
+        | DateValue::After(date)
+        | DateValue::Before(date)
+        | DateValue::Between(date, _) => date,
     };
-    let month = match parts.next() {
-        Some(month) => part(month, 12)?,
-        None => return Some((year, 0, 0)),
-    };
-    let day = match parts.next() {
-        Some(day) => part(day, 31)?,
-        None => return Some((year, month, 0)),
-    };
-    parts.next().is_none().then_some((year, month, day))
+    Some((start.year, start.month, start.day))
 }
 
 fn links(
@@ -209,6 +206,54 @@ mod tests {
         assert_eq!(bib.visible("", Sort::Date), [2, 0, 1, 3]);
         assert_eq!(bib.visible("", Sort::Title), [1, 0, 2, 3]);
         assert_eq!(bib.visible("", Sort::FirstAuthor), [1, 2, 0, 3]);
+    }
+
+    #[test]
+    fn year_and_date_order_come_from_the_same_field() {
+        let cases = [
+            ("year = {{2024}}", "2024", Some((2024, None, None))),
+            ("year = 2024", "2024", Some((2024, None, None))),
+            (
+                "year = {2020}, date = {2024}",
+                "2024",
+                Some((2024, None, None)),
+            ),
+            (
+                "year = {2020}, date = {soon}",
+                "2020",
+                Some((2020, None, None)),
+            ),
+            (
+                "date = {{2024-02-12}}",
+                "2024",
+                Some((2024, Some(1), Some(11))),
+            ),
+            ("date = {2024-2}", "2024", Some((2024, Some(1), None))),
+            (
+                "date = {2024-02-12/2024-03-01}",
+                "2024",
+                Some((2024, Some(1), Some(11))),
+            ),
+            ("date = {2024/2025}", "2024", Some((2024, None, None))),
+            ("date = {2024/}", "2024", Some((2024, None, None))),
+            ("date = {../2024}", "2024", Some((2024, None, None))),
+            (
+                "date = {2024-02-12T10:00:00}",
+                "2024",
+                Some((2024, Some(1), Some(11))),
+            ),
+            ("year = {in press}", "in press", None),
+            ("date = {2024-02-31}", "2024-02-31", None),
+            ("date = {2024-00-XX}", "2024-00-XX", None),
+            ("date = {20245X}", "20245X", None),
+            ("date = {\u{b2}}", "\u{b2}", None),
+            ("title = {Undated}", "", None),
+        ];
+        for (fields, year, date) in cases {
+            let bib = project(&format!("@misc{{k, {fields}}}"));
+            assert_eq!(bib.papers[0].year, year, "{fields}");
+            assert_eq!(bib.papers[0].date, date, "{fields}");
+        }
     }
 
     #[test]
