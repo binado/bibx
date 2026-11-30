@@ -18,7 +18,8 @@ use crate::commands::show::ShowArgs;
 ///
 /// In the list, y copies the citation key, Y copies the full BibTeX entry, and
 /// Enter copies the key and exits. Press a to open arXiv, i to open INSPIRE, or
-/// q to quit. INSPIRE record lookup falls back to search if the API lookup fails.
+/// q to quit. For an entry with an arXiv id but no INSPIRE record URL, i looks up the
+/// record in the background. If that fails, it opens a search and shows the reason.
 /// Ctrl+C exits from any mode. Clipboard support on Linux uses
 /// wl-copy (wl-clipboard) on Wayland or xclip on X11.
 ///

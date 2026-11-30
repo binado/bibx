@@ -5,6 +5,8 @@ mod platform;
 use std::io::{self, IsTerminal};
 use std::ops::ControlFlow;
 use std::path::Path;
+use std::sync::mpsc::TryRecvError;
+use std::time::Duration;
 use std::{panic, thread};
 
 use anyhow::{Context, ensure};
@@ -20,6 +22,12 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use ratatui::{Frame, Terminal};
+
+/// Title, details and the blank line below them.
+const ENTRY_HEIGHT: u16 = 3;
+
+/// How often a pending record lookup is checked while no keys arrive.
+const LOOKUP_POLL: Duration = Duration::from_millis(100);
 
 const SORTS: [(Sort, &str); 5] = [
     (Sort::File, "File order"),
@@ -52,7 +60,11 @@ pub fn run(path: &Path) -> anyhow::Result<()> {
     execute!(stderr, EnterAlternateScreen).context("entering the alternate screen")?;
     let mut terminal = Terminal::new(CrosstermBackend::new(stderr))?;
     loop {
+        app.finish_lookup(&mut platform);
         terminal.draw(|frame| app.draw(frame, &filename))?;
+        if app.lookup.is_some() && !event::poll(LOOKUP_POLL)? {
+            continue;
+        }
         if let Event::Key(key) = event::read()?
             && app.key(key, &mut platform).is_break()
         {
@@ -125,6 +137,14 @@ impl SortChoice {
     }
 }
 
+/// An INSPIRE record lookup that has not been answered yet.
+struct Lookup {
+    key: String,
+    arxiv_id: String,
+    search: Option<String>,
+    record: platform::RecordUrl,
+}
+
 struct Browser {
     bib: Bibliography,
     mode: Mode,
@@ -134,6 +154,7 @@ struct Browser {
     visible: Vec<usize>,
     list: ListState,
     status: Option<String>,
+    lookup: Option<Lookup>,
 }
 
 impl Browser {
@@ -147,6 +168,7 @@ impl Browser {
             visible: Vec::new(),
             list: ListState::default(),
             status: None,
+            lookup: None,
         };
         app.refresh(None);
         app
@@ -280,9 +302,7 @@ impl Browser {
                             paper.arxiv.as_ref().map(|url| url.as_str()),
                         ));
                     }
-                    KeyCode::Char('i') => {
-                        self.status = Some(open_inspire(desktop, paper));
-                    }
+                    KeyCode::Char('i') => self.open_inspire(id, desktop),
                     _ => {
                         let index = self.list.selected().unwrap_or_default();
                         self.list
@@ -294,12 +314,76 @@ impl Browser {
         ControlFlow::Continue(())
     }
 
+    fn open_inspire(&mut self, id: usize, desktop: &mut impl platform::Actions) {
+        if self.lookup.is_some() {
+            return;
+        }
+        let paper = &self.bib.papers[id];
+        let search = paper.inspire.as_ref().map(|url| url.as_str());
+        let Some(arxiv_id) = paper.inspire_arxiv_id() else {
+            self.status = Some(open_provider(desktop, "INSPIRE", search));
+            return;
+        };
+        match desktop.inspire_record_url(arxiv_id) {
+            Ok(record) => {
+                self.lookup = Some(Lookup {
+                    key: paper.key.clone(),
+                    arxiv_id: arxiv_id.to_owned(),
+                    search: search.map(str::to_owned),
+                    record,
+                });
+            }
+            Err(err) => {
+                self.status = Some(open_search(
+                    desktop,
+                    &paper.key,
+                    search,
+                    &format!("{err:#}"),
+                ));
+            }
+        }
+    }
+
+    /// Opens the browser once the pending record lookup has been answered.
+    fn finish_lookup(&mut self, desktop: &mut impl platform::Actions) {
+        let Some(lookup) = &self.lookup else {
+            return;
+        };
+        let answer = match lookup.record.try_recv() {
+            Ok(answer) => answer,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!("the lookup stopped")),
+        };
+        self.status = Some(match answer {
+            Ok(record) => open_provider(desktop, "INSPIRE", Some(&record)),
+            Err(err) => {
+                let reason = match err.downcast_ref() {
+                    Some(bibx_core::Error::NotFound(_)) => {
+                        format!("INSPIRE has no record for arXiv:{}", lookup.arxiv_id)
+                    }
+                    _ => format!("{err:#}"),
+                };
+                open_search(desktop, &lookup.key, lookup.search.as_deref(), &reason)
+            }
+        });
+        self.lookup = None;
+    }
+
     fn draw(&mut self, frame: &mut Frame<'_>, filename: &str) {
         let skipped = self.bib.skipped;
         let warning = u16::from(skipped > 0);
         let width = frame.area().width;
-        let message = wrapped(self.status.as_deref().unwrap_or_default(), width);
-        let message_height = u16::try_from(message.len()).unwrap_or(u16::MAX).max(1);
+        let pending = self
+            .lookup
+            .as_ref()
+            .map(|lookup| format!("Looking up the INSPIRE record for {}…", lookup.key));
+        let message = wrapped(
+            self.status
+                .as_deref()
+                .or(pending.as_deref())
+                .unwrap_or_default(),
+            width,
+        );
         let mut list_keys = shortcut_lines(
             &[
                 ("↑/↓ j/k", "move"),
@@ -329,8 +413,16 @@ impl Browser {
             ],
             width,
         );
-        let guide_height =
-            u16::try_from(list_keys.len().max(1 + sort_keys.len())).unwrap_or(u16::MAX);
+        // One entry stays visible: the message and then the guide give up their lines first.
+        // The header and filter take the other two rows.
+        let spare = frame
+            .area()
+            .height
+            .saturating_sub(2 + warning + ENTRY_HEIGHT);
+        let message_height = height(message.len()).min(spare.saturating_sub(1)).max(1);
+        let guide_height = height(list_keys.len().max(1 + sort_keys.len()))
+            .min(spare.saturating_sub(message_height))
+            .max(1);
         let keys = match self.mode {
             Mode::Filter { .. } => {
                 shortcut_lines(&[("Enter", "apply filter"), ("Esc", "cancel")], width)
@@ -393,13 +485,17 @@ impl Browser {
             let entries = self
                 .visible
                 .iter()
-                .map(|&id| paper_item(&self.bib.papers[id]));
+                .map(|&id| paper_item(&self.bib.papers[id], body.height));
             let list = List::new(entries).highlight_style(accent_style());
             frame.render_stateful_widget(list, body, &mut self.list);
         }
         frame.render_widget(Paragraph::new(message), status);
         frame.render_widget(Paragraph::new(keys), guide);
     }
+}
+
+fn height(lines: usize) -> u16 {
+    u16::try_from(lines).unwrap_or(u16::MAX)
 }
 
 /// Breaks at the exact width, so that the line count is known and no text is cut off.
@@ -447,7 +543,8 @@ fn accent_style() -> Style {
     Style::default().fg(Color::Cyan)
 }
 
-fn paper_item(paper: &Paper) -> ListItem<'_> {
+/// The list skips an item taller than its area, so lines that cannot fit are dropped.
+fn paper_item(paper: &Paper, available: u16) -> ListItem<'_> {
     let title = if paper.title.is_empty() {
         "(Untitled)"
     } else {
@@ -462,12 +559,9 @@ fn paper_item(paper: &Paper) -> ListItem<'_> {
             details.push(Span::raw(value.as_str()));
         }
     }
-    ListItem::new(Text::from(vec![
-        Line::from(title),
-        Line::from(details),
-        Line::default(),
-    ]))
-    .style(Style::default().add_modifier(Modifier::BOLD))
+    let mut lines = vec![Line::from(title), Line::from(details), Line::default()];
+    lines.truncate(usize::from(available));
+    ListItem::new(Text::from(lines)).style(Style::default().add_modifier(Modifier::BOLD))
 }
 
 fn moved(index: usize, len: usize, key: KeyCode) -> usize {
@@ -488,19 +582,21 @@ fn open_provider(desktop: &mut impl platform::Actions, name: &str, url: Option<&
     }
 }
 
-fn open_inspire(desktop: &mut impl platform::Actions, paper: &Paper) -> String {
-    let url = paper.inspire.as_ref().map(|url| url.as_str());
-    if let Some(id) = paper.inspire_arxiv_id() {
-        return match desktop.inspire_record_url(id) {
-            Ok(record) => open_provider(desktop, "INSPIRE", Some(&record)),
-            Err(_) => open_provider(desktop, "INSPIRE search (record lookup failed)", url),
-        };
-    }
-    open_provider(desktop, "INSPIRE", url)
+fn open_search(
+    desktop: &mut impl platform::Actions,
+    key: &str,
+    url: Option<&str>,
+    reason: &str,
+) -> String {
+    let opened = open_provider(desktop, "INSPIRE search", url);
+    format!("{opened}\nRecord lookup for {key} failed: {reason}")
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
+    use bibx_core::Identifier;
     use ratatui::backend::TestBackend;
 
     use super::*;
@@ -510,7 +606,7 @@ mod tests {
         copied: Vec<String>,
         opened: Vec<String>,
         lookups: Vec<String>,
-        record_url: Option<&'static str>,
+        answers: Vec<mpsc::Sender<anyhow::Result<String>>>,
         fail: bool,
     }
 
@@ -527,11 +623,11 @@ mod tests {
             Ok(())
         }
 
-        fn inspire_record_url(&mut self, arxiv_id: &str) -> anyhow::Result<String> {
+        fn inspire_record_url(&mut self, arxiv_id: &str) -> anyhow::Result<platform::RecordUrl> {
             self.lookups.push(arxiv_id.to_owned());
-            self.record_url
-                .map(str::to_owned)
-                .context("INSPIRE record unavailable")
+            let (answer, record) = mpsc::channel();
+            self.answers.push(answer);
+            Ok(record)
         }
     }
 
@@ -636,36 +732,103 @@ mod tests {
         assert_eq!(desktop.copied, ["Exact:Key", entry, "Exact:Key"]);
     }
 
-    #[test]
-    fn inspire_opens_the_resolved_record_or_falls_back_to_search() {
-        let file = BibFile::from_source(
-            "refs.bib",
-            "@misc{paper, eprint={hep-th/9711200v2}}".to_owned(),
-        );
-        let mut app = Browser::new(browse(&file));
-        let record_url = "https://inspirehep.net/literature/451647";
-        let mut desktop = FakeDesktop {
-            record_url: Some(record_url),
-            ..Default::default()
-        };
-        let inspire = KeyCode::Char('i');
-        assert!(!key(&mut app, &mut desktop, inspire));
-        assert_eq!(desktop.lookups, ["hep-th/9711200"]);
-        assert_eq!(desktop.opened, [record_url]);
+    fn unresolved() -> Browser {
+        let src = "@misc{paper, eprint={hep-th/9711200v2}}".to_owned();
+        Browser::new(browse(&BibFile::from_source("refs.bib", src)))
+    }
 
-        desktop.record_url = None;
-        assert!(!key(&mut app, &mut desktop, inspire));
-        assert_eq!(
-            desktop.opened,
-            [
-                record_url,
-                "https://inspirehep.net/literature?q=arxiv%3Ahep-th%2F9711200"
-            ]
-        );
-        assert_eq!(
-            app.status.as_deref(),
-            Some("Opened INSPIRE search (record lookup failed)")
-        );
+    fn screen(app: &mut Browser, width: u16, height: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| app.draw(frame, "refs.bib")).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect()
+    }
+
+    const SEARCH: &str = "https://inspirehep.net/literature?q=arxiv%3Ahep-th%2F9711200";
+
+    #[test]
+    fn inspire_lookup_stays_pending_until_answered() {
+        use KeyCode::Char;
+
+        let mut app = unresolved();
+        let mut desktop = FakeDesktop::default();
+        assert!(!key(&mut app, &mut desktop, Char('i')));
+        app.finish_lookup(&mut desktop);
+        for code in [Char('j'), Char('i')] {
+            assert!(!key(&mut app, &mut desktop, code));
+        }
+        assert_eq!(desktop.lookups, ["hep-th/9711200"]);
+        assert!(desktop.opened.is_empty());
+        assert!(screen(&mut app, 80, 12).contains("Looking up the INSPIRE record for paper"));
+
+        let record_url = "https://inspirehep.net/literature/451647";
+        desktop.answers[0].send(Ok(record_url.to_owned())).unwrap();
+        app.finish_lookup(&mut desktop);
+        assert_eq!(desktop.opened, [record_url]);
+        assert_eq!(app.status.as_deref(), Some("Opened INSPIRE"));
+        assert!(app.lookup.is_none());
+    }
+
+    #[test]
+    fn failed_inspire_lookup_opens_search_and_says_why() {
+        let missing = bibx_core::Error::NotFound(Identifier::parse("eprint:hep-th/9711200"));
+        for (error, reason) in [
+            (
+                bibx_core::Error::RateLimited.into(),
+                "INSPIRE rate limit reached (15 requests per 5 s); retry in at least 5 s",
+            ),
+            (
+                bibx_core::Error::Network("timed out".into()).into(),
+                "network error: timed out",
+            ),
+            (
+                anyhow::Error::from(missing),
+                "INSPIRE has no record for arXiv:hep-th/9711200",
+            ),
+        ] {
+            let mut app = unresolved();
+            let mut desktop = FakeDesktop::default();
+            assert!(!key(&mut app, &mut desktop, KeyCode::Char('i')));
+            desktop.answers[0].send(Err(error)).unwrap();
+            app.finish_lookup(&mut desktop);
+            assert_eq!(desktop.opened, [SEARCH]);
+            assert_eq!(
+                app.status,
+                Some(format!(
+                    "Opened INSPIRE search\nRecord lookup for paper failed: {reason}"
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn abandoned_inspire_lookup_opens_search() {
+        let mut app = unresolved();
+        let mut desktop = FakeDesktop::default();
+        assert!(!key(&mut app, &mut desktop, KeyCode::Char('i')));
+        desktop.answers.clear();
+        app.finish_lookup(&mut desktop);
+        assert_eq!(desktop.opened, [SEARCH]);
+        assert!(app.lookup.is_none());
+    }
+
+    #[test]
+    fn selected_paper_stays_visible_on_small_screens() {
+        for status in [None, Some("a long message ".repeat(20))] {
+            for (width, height) in [(80, 5), (80, 6), (80, 7), (30, 10), (40, 12)] {
+                let mut app = browser();
+                let mut desktop = FakeDesktop::default();
+                assert!(!key(&mut app, &mut desktop, KeyCode::Char('G')));
+                app.status.clone_from(&status);
+                let screen = screen(&mut app, width, height);
+                assert!(screen.contains("Alpha"), "{width}x{height}: {screen}");
+            }
+        }
     }
 
     #[test]
