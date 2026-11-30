@@ -16,9 +16,10 @@ $ bibx -f a.bib list --fields key,title
 `stderr`:
 
 ```text
-error: unexpected argument '-f' found
+error: the subcommand 'list' cannot be used with '--file <FILE>'
 
-Usage: bibx <COMMAND>
+Usage: bibx [OPTIONS]
+       bibx <COMMAND>
 
 For more information, try '--help'.
 ```
@@ -33,9 +34,10 @@ $ bibx -f a.bib list --file b.bib
 `stderr`:
 
 ```text
-error: unexpected argument '-f' found
+error: the subcommand 'list' cannot be used with '--file <FILE>'
 
-Usage: bibx <COMMAND>
+Usage: bibx [OPTIONS]
+       bibx <COMMAND>
 
 For more information, try '--help'.
 ```
@@ -130,6 +132,22 @@ $ BIBX_FILE=b.bib bibx list --fields key,title
 
 ```console
 $ BIBX_FILE=b.bib bibx list -f a.bib --fields key,title
+```
+
+`stdout`:
+
+```text
+┌─────┬────────┐
+│ key ┆ title  │
+╞═════╪════════╡
+│ A   ┆ From a │
+└─────┴────────┘
+```
+
+## A flag beats an empty BIBX_FILE
+
+```console
+$ BIBX_FILE= bibx list -f a.bib --fields key,title
 ```
 
 `stdout`:

@@ -1,4 +1,4 @@
-use std::cmp::Reverse;
+use std::cmp::Ordering;
 
 use biblatex::{Chunk, Date, DateValue, Spanned};
 use url::Url;
@@ -16,10 +16,40 @@ pub enum Sort {
     FirstAuthor,
 }
 
+impl Sort {
+    pub fn default_direction(self) -> Direction {
+        match self {
+            Self::Date => Direction::Descending,
+            _ => Direction::Ascending,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Ascending,
+    Descending,
+}
+
+impl Direction {
+    fn compare<T: Ord>(self, left: Option<T>, right: Option<T>) -> Ordering {
+        match (left, right) {
+            (Some(left), Some(right)) => match self {
+                Self::Ascending => left.cmp(&right),
+                Self::Descending => right.cmp(&left),
+            },
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        }
+    }
+}
+
 /// One recovered entry with its decoded display values and optional provider links.
 #[derive(Debug)]
 pub struct Paper {
     pub key: String,
+    pub raw: String,
     pub title: String,
     pub authors: String,
     pub year: String,
@@ -65,6 +95,7 @@ pub fn browse(file: &BibFile) -> Bibliography {
                     .filter(|name| !name.is_empty())
                     .map(|name| name.to_lowercase()),
                 key,
+                raw: entry.span.text(&file.src).to_owned(),
                 title,
                 authors,
                 year,
@@ -83,6 +114,12 @@ pub fn browse(file: &BibFile) -> Bibliography {
 impl Bibliography {
     /// Indexes of the matching papers, ordered by the selected sort with ties in file order.
     pub fn visible(&self, query: &str, sort: Sort) -> Vec<usize> {
+        self.visible_in_order(query, sort, sort.default_direction())
+    }
+
+    /// Indexes of matching papers in the requested direction. Missing values
+    /// sort last and ties keep file order.
+    pub fn visible_in_order(&self, query: &str, sort: Sort, direction: Direction) -> Vec<usize> {
         let query = query.trim().to_lowercase();
         let mut ids: Vec<_> = self
             .papers
@@ -99,18 +136,23 @@ impl Bibliography {
             })
             .map(|(id, _)| id)
             .collect();
-        let paper = |id: &usize| &self.papers[*id];
-        match sort {
-            Sort::File => {}
-            Sort::Key => ids.sort_by_key(|id| &paper(id).key_folded),
-            Sort::Date => ids.sort_by_key(|id| (paper(id).date.is_none(), Reverse(paper(id).date))),
-            Sort::Title => ids.sort_by_key(|id| {
-                let title = &paper(id).title_folded;
-                (title.is_empty(), title)
-            }),
-            Sort::FirstAuthor => ids.sort_by_key(|id| {
-                let author = &paper(id).first_author;
-                (author.is_none(), author)
+        match (sort, direction) {
+            (Sort::File, Direction::Ascending) => {}
+            (Sort::File, Direction::Descending) => ids.reverse(),
+            _ => ids.sort_by(|&left, &right| {
+                let (left, right) = (&self.papers[left], &self.papers[right]);
+                match sort {
+                    Sort::File => unreachable!(),
+                    Sort::Key => direction.compare(Some(&left.key_folded), Some(&right.key_folded)),
+                    Sort::Date => direction.compare(left.date, right.date),
+                    Sort::Title => direction.compare(
+                        (!left.title_folded.is_empty()).then_some(&left.title_folded),
+                        (!right.title_folded.is_empty()).then_some(&right.title_folded),
+                    ),
+                    Sort::FirstAuthor => {
+                        direction.compare(left.first_author.as_ref(), right.first_author.as_ref())
+                    }
+                }
             }),
         }
         ids
@@ -206,6 +248,14 @@ mod tests {
         assert_eq!(bib.visible("", Sort::Date), [2, 0, 1, 3]);
         assert_eq!(bib.visible("", Sort::Title), [1, 0, 2, 3]);
         assert_eq!(bib.visible("", Sort::FirstAuthor), [1, 2, 0, 3]);
+        assert_eq!(
+            bib.visible_in_order("", Sort::Title, Direction::Descending),
+            [0, 2, 1, 3]
+        );
+        assert_eq!(
+            bib.visible_in_order("", Sort::Date, Direction::Ascending),
+            [1, 0, 2, 3]
+        );
     }
 
     #[test]

@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand};
 
 use crate::commands::FileArgs;
@@ -9,6 +11,16 @@ use crate::commands::show::ShowArgs;
 
 /// Manage and validate BibTeX files and pull bibliographies from arXiv.
 ///
+/// With no subcommand, browse the bibliography in an interactive terminal.
+/// Move with Up/Down or j/k, jump with gg or G, and press / to filter by title,
+/// author, or key. Press s to choose a sort field, and d in the sort menu to
+/// toggle ascending or descending. Enter applies a filter or sort and Esc cancels it.
+///
+/// In the list, y copies the citation key, Y copies the full BibTeX entry, and
+/// Enter copies the key and exits. Press a to open arXiv, i to open INSPIRE, or
+/// q to quit. Ctrl+C exits from any mode. Clipboard support on Linux uses
+/// wl-copy (wl-clipboard) on Wayland or xclip on X11.
+///
 /// Commands that use a local bibliography choose the file from `-f/--file`, then the
 /// `BIBX_FILE` environment variable, then the only `*.bib` file in the current directory.
 /// Edits are applied in place as small diffs.
@@ -16,10 +28,14 @@ use crate::commands::show::ShowArgs;
 /// Data goes to stdout and messages to stderr. Exit codes: 0 ok, 1 error, 2 usage,
 /// 3 duplicate (key, eprint or DOI), 4 ambiguous match.
 #[derive(Debug, Parser)]
-#[command(name = "bibx", version, about)]
+#[command(name = "bibx", version, about, args_conflicts_with_subcommands = true)]
 pub struct Cli {
+    /// BibTeX file to browse. Defaults to BIBX_FILE or the only *.bib in the current directory.
+    #[arg(short, long, value_name = "FILE")]
+    pub file: Option<PathBuf>,
+
     #[command(subcommand)]
-    pub cmd: Command,
+    pub cmd: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -42,17 +58,6 @@ pub enum Command {
     Remove(RemoveArgs),
     /// List the entries of the bib file.
     List(ListArgs),
-    /// Browse a bibliography interactively, copy citation keys, and open papers.
-    ///
-    /// Move with Up/Down or j/k. Press / to filter by title, author, or key, and s
-    /// to choose a sort order. Enter confirms a filter or sort and Esc cancels it.
-    ///
-    /// In the list, y copies the key, Enter copies and exits, a opens arXiv, i opens
-    /// INSPIRE, and q quits. Ctrl+C exits from any mode.
-    ///
-    /// Requires an interactive terminal. Clipboard support on Linux uses wl-copy
-    /// (wl-clipboard) on Wayland or xclip on X11.
-    Browse(FileArgs),
     /// Print one entry as stored in the bib file.
     Show(ShowArgs),
     /// Check the bib file for syntax errors and duplicate citation keys, eprints and DOIs.

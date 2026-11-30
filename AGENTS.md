@@ -22,6 +22,6 @@ cargo test --workspace -- --ignored        # live INSPIRE tests (network)
 
 - `crates/bibx-parser/`: Lossless BibTeX parser with spans. No runtime dependencies.
 - `crates/bibx-core/`: Model, identifiers, file discovery, providers, operations. No `clap`.
-- `crates/bibx-tui/`: The interactive browser behind `bibx browse`. No `clap`.
+- `crates/bibx-tui/`: The interactive browser launched by `bibx` without a subcommand. No `clap`.
 - `crates/bibx/`: The CLI (package and binary `bibx`). Thin.
 - `crates/mdtest/`: Markdown fixture harness (`bibx-mdtest`, dev-only, not published).

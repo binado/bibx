@@ -1,4 +1,4 @@
-//! The interactive bibliography browser behind `bibx browse`.
+//! The interactive bibliography browser launched by `bibx`.
 
 mod platform;
 
@@ -9,16 +9,16 @@ use std::{panic, thread};
 
 use anyhow::{Context, ensure};
 use bibx_core::BibFile;
-use bibx_core::ops::browse::{Bibliography, Paper, Sort, browse};
+use bibx_core::ops::browse::{Bibliography, Direction, Paper, Sort, browse};
 use crossterm::cursor::Show;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::execute;
 use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Layout};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{Block, List, ListItem, ListState, Padding, Paragraph};
 use ratatui::{Frame, Terminal};
 
 const SORTS: [(Sort, &str); 5] = [
@@ -34,7 +34,7 @@ const SORTS: [(Sort, &str); 5] = [
 pub fn run(path: &Path) -> anyhow::Result<()> {
     ensure!(
         io::stdin().is_terminal() && io::stderr().is_terminal(),
-        "browse requires an interactive terminal on stdin and stderr"
+        "the bibliography browser requires an interactive terminal on stdin and stderr"
     );
     let file = BibFile::load(path)?;
     let filename = file
@@ -100,14 +100,37 @@ enum Mode {
         before: String,
         selected: Option<usize>,
     },
-    Sort(usize),
+    Sort(SortChoice),
+}
+
+#[derive(Clone, Copy)]
+struct SortChoice {
+    field: usize,
+    direction: Direction,
+}
+
+impl SortChoice {
+    fn new(field: usize) -> Self {
+        Self {
+            field,
+            direction: SORTS[field].0.default_direction(),
+        }
+    }
+
+    fn direction_label(self) -> &'static str {
+        match self.direction {
+            Direction::Ascending => "asc",
+            Direction::Descending => "desc",
+        }
+    }
 }
 
 struct Browser {
     bib: Bibliography,
     mode: Mode,
     query: String,
-    sort: usize,
+    sort: SortChoice,
+    pending_g: bool,
     visible: Vec<usize>,
     list: ListState,
     status: Option<String>,
@@ -119,7 +142,8 @@ impl Browser {
             bib,
             mode: Mode::List,
             query: String::new(),
-            sort: 0,
+            sort: SortChoice::new(0),
+            pending_g: false,
             visible: Vec::new(),
             list: ListState::default(),
             status: None,
@@ -133,7 +157,9 @@ impl Browser {
     }
 
     fn refresh(&mut self, preferred: Option<usize>) {
-        self.visible = self.bib.visible(&self.query, SORTS[self.sort].0);
+        self.visible =
+            self.bib
+                .visible_in_order(&self.query, SORTS[self.sort.field].0, self.sort.direction);
         let selected = preferred
             .and_then(|id| self.visible.iter().position(|&visible| visible == id))
             .or_else(|| (!self.visible.is_empty()).then_some(0));
@@ -151,6 +177,7 @@ impl Browser {
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
         {
+            self.pending_g = false;
             return ControlFlow::Continue(());
         }
         self.status = None;
@@ -185,7 +212,18 @@ impl Browser {
                     self.refresh(selected);
                 }
                 KeyCode::Esc => self.mode = Mode::List,
-                code => *choice = moved(*choice, SORTS.len(), code),
+                KeyCode::Char('d') => {
+                    choice.direction = match choice.direction {
+                        Direction::Ascending => Direction::Descending,
+                        Direction::Descending => Direction::Ascending,
+                    };
+                }
+                code => {
+                    let field = moved(choice.field, SORTS.len(), code);
+                    if field != choice.field {
+                        *choice = SortChoice::new(field);
+                    }
+                }
             },
         }
         ControlFlow::Continue(())
@@ -197,6 +235,7 @@ impl Browser {
         selected: Option<usize>,
         desktop: &mut impl platform::Actions,
     ) -> ControlFlow<()> {
+        let pending_g = std::mem::take(&mut self.pending_g);
         match code {
             KeyCode::Char('q') => return ControlFlow::Break(()),
             KeyCode::Char('/') => {
@@ -212,11 +251,20 @@ impl Browser {
                 };
                 let paper = &self.bib.papers[id];
                 match code {
+                    KeyCode::Char('g') if pending_g => self.list.select(Some(0)),
+                    KeyCode::Char('g') => self.pending_g = true,
+                    KeyCode::Char('G') => self.list.select(Some(self.visible.len() - 1)),
                     KeyCode::Char('y') | KeyCode::Enter => match desktop.copy(&paper.key) {
                         Ok(()) if code == KeyCode::Enter => return ControlFlow::Break(()),
                         Ok(()) => self.status = Some(format!("Copied {}", paper.key)),
                         Err(err) => self.status = Some(format!("Could not copy key: {err:#}")),
                     },
+                    KeyCode::Char('Y') => {
+                        self.status = Some(match desktop.copy(&paper.raw) {
+                            Ok(()) => format!("Copied entry {}", paper.key),
+                            Err(err) => format!("Could not copy entry: {err:#}"),
+                        });
+                    }
                     KeyCode::Char('a') => {
                         self.status = Some(open_provider(
                             desktop,
@@ -250,21 +298,31 @@ impl Browser {
             frame.area().width,
         );
         let message_height = u16::try_from(message.len()).unwrap_or(u16::MAX).max(1);
+        let keys = match self.mode {
+            Mode::Filter { .. } => "Enter apply filter  Esc cancel",
+            Mode::Sort(_) => "↑/↓ j/k move  d toggle asc/desc  Enter apply  Esc cancel",
+            Mode::List => {
+                "↑/↓ j/k move  gg/G jump  / filter  s sort  y key  Y entry\nEnter copy & exit  a arXiv  i INSPIRE  q quit"
+            }
+        };
+        let keys = wrapped(keys, frame.area().width);
+        let guide_height = u16::try_from(keys.len()).unwrap_or(u16::MAX);
         let [header, warning_area, filter, body, status, guide] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(warning),
             Constraint::Length(1),
             Constraint::Min(0),
             Constraint::Length(message_height),
-            Constraint::Length(1),
+            Constraint::Length(guide_height),
         ])
         .areas(frame.area());
         frame.render_widget(
             Paragraph::new(format!(
-                "{filename}  ·  {}/{} papers  ·  {}",
+                "{filename}  ·  {}/{} papers  ·  {} ({})",
                 self.visible.len(),
                 self.bib.papers.len(),
-                SORTS[self.sort].1
+                SORTS[self.sort.field].1,
+                self.sort.direction_label(),
             )),
             header,
         );
@@ -276,27 +334,27 @@ impl Browser {
                 warning_area,
             );
         }
-        let keys = match self.mode {
+        match self.mode {
             Mode::Filter { .. } => {
                 frame.render_widget(Paragraph::new(format!("/{}▏", self.query)), filter);
-                "Enter apply filter  Esc cancel"
             }
             Mode::Sort(choice) => {
-                frame.render_widget(Paragraph::new("Sort by"), filter);
+                frame.render_widget(
+                    Paragraph::new(format!("Sort by ({})", choice.direction_label())),
+                    filter,
+                );
                 let chooser =
                     List::new(SORTS.map(|(_, label)| label)).highlight_style(selected_style());
                 frame.render_stateful_widget(
                     chooser,
                     body,
-                    &mut ListState::default().with_selected(Some(choice)),
+                    &mut ListState::default().with_selected(Some(choice.field)),
                 );
-                "↑/↓ move  Enter apply sort  Esc cancel"
             }
             Mode::List => {
                 if !self.query.is_empty() {
                     frame.render_widget(Paragraph::new(format!("Filter: {}", self.query)), filter);
                 }
-                "↑/↓ j/k  / filter  s sort  y copy  Enter copy & exit  a arXiv  i INSPIRE  q quit"
             }
         };
         if !matches!(self.mode, Mode::Sort(_)) {
@@ -312,7 +370,9 @@ impl Browser {
                     .visible
                     .iter()
                     .map(|&id| paper_item(&self.bib.papers[id]));
-                let list = List::new(entries).highlight_style(selected_style());
+                let list = List::new(entries)
+                    .block(Block::new().padding(Padding::horizontal(1)))
+                    .highlight_style(selected_style());
                 frame.render_stateful_widget(list, body, &mut self.list);
             }
         }
@@ -342,7 +402,7 @@ fn wrapped(text: &str, width: u16) -> Vec<Line<'static>> {
 }
 
 fn selected_style() -> Style {
-    Style::default().add_modifier(Modifier::REVERSED)
+    Style::default().fg(Color::Cyan)
 }
 
 fn paper_item(paper: &Paper) -> ListItem<'_> {
@@ -360,7 +420,12 @@ fn paper_item(paper: &Paper) -> ListItem<'_> {
             details.push(Span::raw(value.as_str()));
         }
     }
-    ListItem::new(Text::from(vec![Line::from(title), Line::from(details)]))
+    ListItem::new(Text::from(vec![
+        Line::from(title),
+        Line::from(details),
+        Line::default(),
+    ]))
+    .style(Style::default().add_modifier(Modifier::BOLD))
 }
 
 fn moved(index: usize, len: usize, key: KeyCode) -> usize {
@@ -434,6 +499,21 @@ mod tests {
         assert_eq!(app.visible, [1, 0]);
         assert_eq!(app.selected_id(), Some(1));
 
+        for code in [Char('s'), Char('d'), Esc] {
+            assert!(!key(&mut app, &mut desktop, code));
+        }
+        assert_eq!(app.visible, [1, 0]);
+        for code in [Char('s'), Char('d'), Enter] {
+            assert!(!key(&mut app, &mut desktop, code));
+        }
+        assert_eq!(app.visible, [0, 1]);
+        assert_eq!(app.selected_id(), Some(1));
+
+        assert!(!key(&mut app, &mut desktop, Char('g')));
+        assert_eq!(app.selected_id(), Some(1));
+        assert!(!key(&mut app, &mut desktop, Char('g')));
+        assert_eq!(app.selected_id(), Some(0));
+
         for code in [Char('/'), Char('b'), Char('r'), Enter] {
             assert!(!key(&mut app, &mut desktop, code));
         }
@@ -452,18 +532,19 @@ mod tests {
 
     #[test]
     fn actions_preserve_selection_and_enter_exits_only_after_copy() {
-        use KeyCode::{Char, Down, Enter};
+        use KeyCode::{Char, Enter};
 
         let mut app = browser();
         let mut desktop = FakeDesktop::default();
         assert!(!key(&mut app, &mut desktop, Char('a')));
         assert_eq!(app.status.as_deref(), Some("No arXiv link for this paper"));
-        assert!(!key(&mut app, &mut desktop, Down));
-        for code in [Char('y'), Char('a'), Char('i')] {
+        assert!(!key(&mut app, &mut desktop, Char('G')));
+        for code in [Char('y'), Char('Y'), Char('a'), Char('i')] {
             assert!(!key(&mut app, &mut desktop, code));
             assert_eq!(app.selected_id(), Some(1));
         }
-        assert_eq!(desktop.copied, ["Exact:Key"]);
+        let entry = "@article{Exact:Key, title = {Alpha}, author = {Juan Brown},\n                eprint = {2005.12345}, url = {https://inspirehep.net/literature/451647}}";
+        assert_eq!(desktop.copied, ["Exact:Key", entry]);
         assert_eq!(
             desktop.opened,
             [
@@ -489,7 +570,7 @@ mod tests {
         );
         desktop.fail = false;
         assert!(key(&mut app, &mut desktop, Enter));
-        assert_eq!(desktop.copied, ["Exact:Key", "Exact:Key"]);
+        assert_eq!(desktop.copied, ["Exact:Key", entry, "Exact:Key"]);
     }
 
     #[test]
@@ -516,14 +597,20 @@ mod tests {
     }
 
     #[test]
-    fn highlights_both_lines_of_the_selected_paper() {
+    fn renders_padded_bold_papers_with_foreground_selection() {
         let mut app = browser();
-        let mut terminal = Terminal::new(TestBackend::new(80, 10)).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(80, 12)).unwrap();
         terminal.draw(|frame| app.draw(frame, "refs.bib")).unwrap();
         let buffer = terminal.backend().buffer();
         for row in [2, 3] {
-            assert!(buffer[(0, row)].modifier.contains(Modifier::REVERSED));
+            let cell = &buffer[(1, row)];
+            assert_eq!(buffer[(0, row)].symbol(), " ");
+            assert_eq!(cell.fg, Color::Cyan);
+            assert_eq!(cell.bg, Color::Reset);
+            assert_eq!(cell.modifier, Modifier::BOLD);
         }
-        assert!(!buffer[(0, 4)].modifier.contains(Modifier::REVERSED));
+        assert_eq!(buffer[(1, 4)].symbol(), " ");
+        assert_eq!(buffer[(1, 5)].symbol(), "A");
+        assert_eq!(buffer[(1, 5)].fg, Color::Reset);
     }
 }

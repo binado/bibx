@@ -11,13 +11,14 @@ cargo install --path crates/bibx
 ## Usage
 
 ```sh
+bibx                                    # browse the discovered bibliography
+bibx -f refs.bib                        # browse a specific file
 bibx add arxiv:hep-th/9711200           # fetch from INSPIRE, append to the .bib file, and print the entry
 bibx add 2005.12345                     # a bare arXiv id is an eprint
 bibx add https://arxiv.org/pdf/hep-th/9711200v2.pdf
 bibx add https://inspirehep.net/literature/451647
 bibx add doi:10.1103/PhysRevLett.116.061102 --key ligo --dry-run  # preview and report the skipped write on stderr
 bibx list --sort year                   # table; --format json for scripts
-bibx browse -f refs.bib                 # find papers, copy keys, and open arXiv or INSPIRE
 bibx show Maldacena:1997re              # original entry text, through its closing delimiter
 bibx remove Maldacena:1997re            # also eprint:<id>, doi:<doi> and URLs
 bibx check -f refs.bib                  # report syntax errors and duplicate keys (case-insensitive), eprints and DOIs
@@ -26,7 +27,7 @@ bibx pull arxiv:2501.01234v2 --path tex/refs.bib -o references.bib
 bibx pull arxiv:2501.01234v2 | less
 ```
 
-For commands that work with a local bibliography, set the bib file with `-f/--file`, as in `bibx list -f refs.bib`. Without the flag, bibx uses `BIBX_FILE` if set. Leave it unset to discover the only `*.bib` in the current directory. Run `bibx <command> --help` for options and exit codes. `list`, `browse`, `show`, `add` and `remove` skip malformed entries and report the count; `bibx check` shows where.
+For commands that work with a local bibliography, set the bib file with `-f/--file`, as in `bibx list -f refs.bib`. Without the flag, bibx uses `BIBX_FILE` if set. Leave it unset to discover the only `*.bib` in the current directory. Run `bibx --help` for browser shortcuts and `bibx <command> --help` for command options. The browser, `list`, `show`, `add` and `remove` skip malformed entries and report the count; `bibx check` shows where.
 
 `bibx check` leaves the file untouched and reports findings to stderr with file, line, and column. It exits with code 0 for a clean file, 3 for duplicates alone, 1 for syntax or file errors, and 2 for invalid usage.
 
