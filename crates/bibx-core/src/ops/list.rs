@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use bibx_parser::{Bib, Field, Spanned, ValuePart};
+use bibx_parser::{Bib, Entry, Field, Spanned, ValuePart};
 use indexmap::IndexMap;
 
 use crate::latex;
@@ -28,6 +28,10 @@ enum Repr {
 }
 
 impl Value {
+    pub(super) fn from_entry(src: &str, entry: &Entry<'_>, name: &str) -> Option<Self> {
+        entry.field(name).map(|field| Self::new(src, field))
+    }
+
     fn new(src: &str, field: &Field<'_>) -> Value {
         let opaque = OPAQUE_FIELDS
             .iter()
@@ -70,6 +74,15 @@ impl Value {
             return Cow::Owned(collapse_ws(&decoded));
         }
         Cow::Borrowed(self.raw())
+    }
+
+    pub(super) fn authors(&self) -> (String, Option<String>) {
+        if let Repr::Latex(text) = &self.0
+            && let Some((display, first)) = latex::decode_authors(text)
+        {
+            return (collapse_ws(&display), first);
+        }
+        (self.raw().to_owned(), None)
     }
 }
 
@@ -164,7 +177,7 @@ pub fn list(src: &str, bib: &Bib, sort: Option<&Column>, columns: &[Column]) -> 
     let mut rows: Vec<(Sortable, Row)> = bib
         .entries()
         .map(|entry| {
-            let value = |name: &str| entry.field(name).map(|f| Value::new(src, f));
+            let value = |name: &str| Value::from_entry(src, entry, name);
             let mut row_fields = IndexMap::new();
             for column in columns {
                 if let Column::Field(name) = column

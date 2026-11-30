@@ -42,6 +42,17 @@ pub enum Command {
     Remove(RemoveArgs),
     /// List the entries of the bib file.
     List(ListArgs),
+    /// Browse a bibliography interactively, copy citation keys, and open papers.
+    ///
+    /// Move with Up/Down or j/k. Press / to filter by title, author, or key, and s
+    /// to choose a sort order. Enter confirms a filter or sort and Esc cancels it.
+    ///
+    /// In the list, y copies the key, Enter copies and exits, a opens arXiv, i opens
+    /// INSPIRE, and q quits. Ctrl+C exits from any mode.
+    ///
+    /// Requires an interactive terminal. Clipboard support on Linux uses wl-copy
+    /// (wl-clipboard) on Wayland or xclip on X11.
+    Browse(FileArgs),
     /// Print one entry as stored in the bib file.
     Show(ShowArgs),
     /// Check the bib file for syntax errors and duplicate citation keys, eprints and DOIs.
