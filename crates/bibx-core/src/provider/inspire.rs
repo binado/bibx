@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use url::Url;
+
 use crate::error::{Error, Result};
 use crate::identifier::{Identifier, Kind, normalize_eprint};
 use crate::provider::{Fetched, Provider, single_entry};
@@ -32,7 +34,6 @@ impl Inspire {
 
     fn build(base_url: impl Into<String>) -> Self {
         let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(30)))
             .user_agent(concat!("bibx/", env!("CARGO_PKG_VERSION")))
             .http_status_as_error(false)
             .build()
@@ -43,18 +44,24 @@ impl Inspire {
         }
     }
 
+    /// Resolve an arXiv identifier to its INSPIRE literature page.
+    pub fn arxiv_record_url(&self, arxiv_id: &str, timeout: Duration) -> Result<Url> {
+        let id = Identifier::parse(&format!("eprint:{arxiv_id}"));
+        let body = self.read(&arxiv_path(id.value()), &id, timeout)?;
+        let record: serde_json::Value = serde_json::from_str(&body)
+            .map_err(|err| Error::Provider(format!("invalid INSPIRE JSON: {err}")))?;
+        let recid = record["metadata"]["control_number"]
+            .as_u64()
+            .ok_or_else(|| Error::Provider("INSPIRE response has no numeric record ID".into()))?;
+        Ok(Url::parse(&format!("{DEFAULT_URL}/literature/{recid}")).expect("valid INSPIRE URL"))
+    }
+
     /// The request path and query for `id`, and whether the answer is a search that must
     /// have exactly one hit.
     fn request(id: &Identifier) -> Result<(String, bool)> {
         let value = id.value();
         Ok(match id.kind() {
-            Kind::Eprint => (
-                format!(
-                    "/api/arxiv/{}?format=bibtex",
-                    encode_path(&normalize_eprint(value))
-                ),
-                false,
-            ),
+            Kind::Eprint => (format!("{}?format=bibtex", arxiv_path(value)), false),
             Kind::Doi => (
                 format!("/api/doi/{}?format=bibtex", encode_path(value)),
                 false,
@@ -77,20 +84,14 @@ impl Inspire {
             }
         })
     }
-}
 
-impl Default for Inspire {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Provider for Inspire {
-    fn fetch(&self, id: &Identifier) -> Result<Fetched> {
-        let (target, is_search) = Self::request(id)?;
+    fn read(&self, target: &str, id: &Identifier, timeout: Duration) -> Result<String> {
         let mut response = self
             .agent
             .get(format!("{}{target}", self.base_url))
+            .config()
+            .timeout_global(Some(timeout))
+            .build()
             .call()
             .map_err(|e| Error::Network(e.into()))?;
         let status = response.status().as_u16();
@@ -104,10 +105,23 @@ impl Provider for Inspire {
                 )));
             }
         }
-        let body = response
+        response
             .body_mut()
             .read_to_string()
-            .map_err(|e| Error::Network(e.into()))?;
+            .map_err(|e| Error::Network(e.into()))
+    }
+}
+
+impl Default for Inspire {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Provider for Inspire {
+    fn fetch(&self, id: &Identifier) -> Result<Fetched> {
+        let (target, is_search) = Self::request(id)?;
+        let body = self.read(&target, id, Duration::from_secs(30))?;
         if is_search {
             let hits = bibx_parser::parse(&body).entries().count();
             match hits {
@@ -118,6 +132,10 @@ impl Provider for Inspire {
         }
         single_entry(&body)
     }
+}
+
+fn arxiv_path(value: &str) -> String {
+    format!("/api/arxiv/{}", encode_path(&normalize_eprint(value)))
 }
 
 fn encode_segment(s: &str) -> String {

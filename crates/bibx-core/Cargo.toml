@@ -14,7 +14,7 @@ include = ["src/**", "README.md", "LICENSE"]
 [features]
 default = ["arxiv", "inspire"]
 arxiv = ["dep:directories", "dep:flate2", "dep:tar", "dep:ureq"]
-inspire = ["dep:ureq"]
+inspire = ["dep:serde_json", "dep:ureq"]
 # An in-process HTTP server for tests of crates that use providers.
 testing = []
 
@@ -24,6 +24,7 @@ bibx-parser.workspace = true
 directories = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
 indexmap.workspace = true
+serde_json = { workspace = true, optional = true }
 tar = { workspace = true, optional = true }
 tempfile.workspace = true
 thiserror.workspace = true

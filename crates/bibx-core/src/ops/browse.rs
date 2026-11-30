@@ -55,11 +55,19 @@ pub struct Paper {
     pub year: String,
     pub arxiv: Option<Url>,
     pub inspire: Option<Url>,
+    inspire_arxiv_id: Option<String>,
     key_folded: String,
     title_folded: String,
     authors_folded: String,
     first_author: Option<String>,
     date: Option<DateKey>,
+}
+
+impl Paper {
+    /// arXiv identifier to resolve on demand when no INSPIRE record URL is stored.
+    pub fn inspire_arxiv_id(&self) -> Option<&str> {
+        self.inspire_arxiv_id.as_deref()
+    }
 }
 
 /// Year, month and day, ordered so that a missing part comes before any value of it.
@@ -85,7 +93,19 @@ pub fn browse(file: &BibFile) -> Bibliography {
             let url = field("url").and_then(|v| Identifier::from_url(v.raw()).ok());
             let eprint = field("eprint").map(|v| normalize_eprint(v.raw()));
             let doi = field("doi").map(|v| normalize_doi(v.raw()));
-            let (arxiv, inspire) = links(url.as_ref(), eprint.as_deref(), doi.as_deref());
+            let url_id = |kind| {
+                url.as_ref()
+                    .filter(|id| id.kind() == kind)
+                    .map(Identifier::value)
+            };
+            let arxiv_id = eprint
+                .as_deref()
+                .filter(|id| is_arxiv_id(id))
+                .or_else(|| url_id(Kind::Eprint));
+            let arxiv =
+                arxiv_id.and_then(|id| Url::parse(&format!("https://arxiv.org/abs/{id}")).ok());
+            let inspire_id = url_id(Kind::Inspire);
+            let inspire = inspire_link(inspire_id, arxiv_id, doi.as_deref());
             let key = entry.key.value.to_owned();
             Paper {
                 key_folded: key.to_lowercase(),
@@ -101,6 +121,7 @@ pub fn browse(file: &BibFile) -> Bibliography {
                 year,
                 arxiv,
                 inspire,
+                inspire_arxiv_id: arxiv_id.filter(|_| inspire_id.is_none()).map(str::to_owned),
                 date,
             }
         })
@@ -189,17 +210,8 @@ fn parse_date(text: &str) -> Option<DateKey> {
     Some((start.year, start.month, start.day))
 }
 
-fn links(
-    url: Option<&Identifier>,
-    eprint: Option<&str>,
-    doi: Option<&str>,
-) -> (Option<Url>, Option<Url>) {
-    let from_url = |kind| url.filter(|id| id.kind() == kind).map(Identifier::value);
-    let arxiv_id = eprint
-        .filter(|id| is_arxiv_id(id))
-        .or_else(|| from_url(Kind::Eprint));
-    let arxiv = arxiv_id.and_then(|id| Url::parse(&format!("https://arxiv.org/abs/{id}")).ok());
-    let inspire = if let Some(id) = from_url(Kind::Inspire) {
+fn inspire_link(record_id: Option<&str>, arxiv_id: Option<&str>, doi: Option<&str>) -> Option<Url> {
+    if let Some(id) = record_id {
         Url::parse(&format!("https://inspirehep.net/literature/{id}")).ok()
     } else {
         arxiv_id
@@ -214,8 +226,7 @@ fn links(
                 url.query_pairs_mut().append_pair("q", &query);
                 url
             })
-    };
-    (arxiv, inspire)
+    }
 }
 
 #[cfg(test)]
@@ -325,6 +336,7 @@ mod tests {
             rows[0].inspire.as_ref().unwrap().as_str(),
             "https://inspirehep.net/literature/451647"
         );
+        assert_eq!(rows[0].inspire_arxiv_id(), None);
         assert_eq!(
             rows[1].arxiv.as_ref().unwrap().as_str(),
             "https://arxiv.org/abs/2005.12345"
@@ -333,6 +345,7 @@ mod tests {
             rows[1].inspire.as_ref().unwrap().query(),
             Some("q=arxiv%3A2005.12345")
         );
+        assert_eq!(rows[1].inspire_arxiv_id(), Some("2005.12345"));
         assert_eq!(
             rows[2].inspire.as_ref().unwrap().query(),
             Some("q=doi%3A10.1%2Fa%26b")

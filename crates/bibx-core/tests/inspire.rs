@@ -1,5 +1,7 @@
 //! The INSPIRE provider against saved responses served by the in-process mock server.
 
+use std::time::Duration;
+
 use bibx_core::provider::inspire::Inspire;
 use bibx_core::provider::testing::{MockServer, Reply};
 use bibx_core::provider::{Provider, single_entry};
@@ -31,6 +33,21 @@ fn eprint_returns_the_entry_and_its_texkey() {
         requests[0].header("user-agent"),
         Some(concat!("bibx/", env!("CARGO_PKG_VERSION")))
     );
+}
+
+#[test]
+fn arxiv_record_url_uses_the_inspire_control_number() {
+    let server = MockServer::start(vec![(
+        "/api/arxiv/hep-th/9711200".into(),
+        Reply::status(
+            200,
+            r#"{"id":"hep-th/9711200","metadata":{"control_number":451647}}"#,
+        ),
+    )]);
+    let url = Inspire::with_base_url(&server.url)
+        .arxiv_record_url("hep-th/9711200v3", Duration::from_secs(1))
+        .unwrap();
+    assert_eq!(url.as_str(), "https://inspirehep.net/literature/451647");
 }
 
 #[test]

@@ -281,11 +281,7 @@ impl Browser {
                         ));
                     }
                     KeyCode::Char('i') => {
-                        self.status = Some(open_provider(
-                            desktop,
-                            "INSPIRE",
-                            paper.inspire.as_ref().map(|url| url.as_str()),
-                        ));
+                        self.status = Some(open_inspire(desktop, paper));
                     }
                     _ => {
                         let index = self.list.selected().unwrap_or_default();
@@ -492,6 +488,17 @@ fn open_provider(desktop: &mut impl platform::Actions, name: &str, url: Option<&
     }
 }
 
+fn open_inspire(desktop: &mut impl platform::Actions, paper: &Paper) -> String {
+    let url = paper.inspire.as_ref().map(|url| url.as_str());
+    if let Some(id) = paper.inspire_arxiv_id() {
+        return match desktop.inspire_record_url(id) {
+            Ok(record) => open_provider(desktop, "INSPIRE", Some(&record)),
+            Err(_) => open_provider(desktop, "INSPIRE search (record lookup failed)", url),
+        };
+    }
+    open_provider(desktop, "INSPIRE", url)
+}
+
 #[cfg(test)]
 mod tests {
     use ratatui::backend::TestBackend;
@@ -502,6 +509,8 @@ mod tests {
     struct FakeDesktop {
         copied: Vec<String>,
         opened: Vec<String>,
+        lookups: Vec<String>,
+        record_url: Option<&'static str>,
         fail: bool,
     }
 
@@ -516,6 +525,13 @@ mod tests {
             ensure!(!self.fail, "browser unavailable");
             self.opened.push(url.to_owned());
             Ok(())
+        }
+
+        fn inspire_record_url(&mut self, arxiv_id: &str) -> anyhow::Result<String> {
+            self.lookups.push(arxiv_id.to_owned());
+            self.record_url
+                .map(str::to_owned)
+                .context("INSPIRE record unavailable")
         }
     }
 
@@ -598,6 +614,7 @@ mod tests {
                 "https://inspirehep.net/literature/451647",
             ]
         );
+        assert!(desktop.lookups.is_empty());
 
         desktop.fail = true;
         assert!(!key(&mut app, &mut desktop, Char('i')));
@@ -617,6 +634,38 @@ mod tests {
         desktop.fail = false;
         assert!(key(&mut app, &mut desktop, Enter));
         assert_eq!(desktop.copied, ["Exact:Key", entry, "Exact:Key"]);
+    }
+
+    #[test]
+    fn inspire_opens_the_resolved_record_or_falls_back_to_search() {
+        let file = BibFile::from_source(
+            "refs.bib",
+            "@misc{paper, eprint={hep-th/9711200v2}}".to_owned(),
+        );
+        let mut app = Browser::new(browse(&file));
+        let record_url = "https://inspirehep.net/literature/451647";
+        let mut desktop = FakeDesktop {
+            record_url: Some(record_url),
+            ..Default::default()
+        };
+        let inspire = KeyCode::Char('i');
+        assert!(!key(&mut app, &mut desktop, inspire));
+        assert_eq!(desktop.lookups, ["hep-th/9711200"]);
+        assert_eq!(desktop.opened, [record_url]);
+
+        desktop.record_url = None;
+        assert!(!key(&mut app, &mut desktop, inspire));
+        assert_eq!(
+            desktop.opened,
+            [
+                record_url,
+                "https://inspirehep.net/literature?q=arxiv%3Ahep-th%2F9711200"
+            ]
+        );
+        assert_eq!(
+            app.status.as_deref(),
+            Some("Opened INSPIRE search (record lookup failed)")
+        );
     }
 
     #[test]

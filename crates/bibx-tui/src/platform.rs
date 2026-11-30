@@ -3,6 +3,7 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::Context;
+use bibx_core::provider::inspire::Inspire;
 
 /// Keys are not read while a helper runs, so each one gets this long.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -10,6 +11,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) trait Actions {
     fn copy(&mut self, key: &str) -> anyhow::Result<()>;
     fn open(&mut self, url: &str) -> anyhow::Result<()>;
+    fn inspire_record_url(&mut self, arxiv_id: &str) -> anyhow::Result<String>;
 }
 
 pub(super) struct Desktop;
@@ -24,6 +26,10 @@ impl Actions for Desktop {
         within(TIMEOUT, move || open::that_detached(url))
             .and_then(|opened| Ok(opened?))
             .context("launching the default browser")
+    }
+
+    fn inspire_record_url(&mut self, arxiv_id: &str) -> anyhow::Result<String> {
+        Ok(Inspire::new().arxiv_record_url(arxiv_id, TIMEOUT)?.into())
     }
 }
 

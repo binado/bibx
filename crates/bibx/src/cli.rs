@@ -18,7 +18,8 @@ use crate::commands::show::ShowArgs;
 ///
 /// In the list, y copies the citation key, Y copies the full BibTeX entry, and
 /// Enter copies the key and exits. Press a to open arXiv, i to open INSPIRE, or
-/// q to quit. Ctrl+C exits from any mode. Clipboard support on Linux uses
+/// q to quit. INSPIRE record lookup falls back to search if the API lookup fails.
+/// Ctrl+C exits from any mode. Clipboard support on Linux uses
 /// wl-copy (wl-clipboard) on Wayland or xclip on X11.
 ///
 /// Commands that use a local bibliography choose the file from `-f/--file`, then the

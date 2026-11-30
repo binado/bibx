@@ -173,6 +173,7 @@ dependencies = [
  "directories",
  "flate2",
  "indexmap",
+ "serde_json",
  "tar",
  "tempfile",
  "thiserror",
