@@ -18,7 +18,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, List, ListItem, ListState, Padding, Paragraph};
+use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use ratatui::{Frame, Terminal};
 
 const SORTS: [(Sort, &str); 5] = [
@@ -180,7 +180,10 @@ impl Browser {
             self.pending_g = false;
             return ControlFlow::Continue(());
         }
-        self.status = None;
+        match (&self.mode, key.code) {
+            (Mode::List, KeyCode::Char('s')) | (Mode::Sort(_), _) => {}
+            _ => self.status = None,
+        }
         let selected = self.selected_id();
         match &mut self.mode {
             Mode::List => return self.list_key(key.code, selected, desktop),
@@ -219,6 +222,11 @@ impl Browser {
                     };
                 }
                 code => {
+                    let code = match code {
+                        KeyCode::Left => KeyCode::Up,
+                        KeyCode::Right => KeyCode::Down,
+                        code => code,
+                    };
                     let field = moved(choice.field, SORTS.len(), code);
                     if field != choice.field {
                         *choice = SortChoice::new(field);
@@ -293,20 +301,54 @@ impl Browser {
     fn draw(&mut self, frame: &mut Frame<'_>, filename: &str) {
         let skipped = self.bib.skipped;
         let warning = u16::from(skipped > 0);
-        let message = wrapped(
-            self.status.as_deref().unwrap_or_default(),
-            frame.area().width,
-        );
+        let width = frame.area().width;
+        let message = wrapped(self.status.as_deref().unwrap_or_default(), width);
         let message_height = u16::try_from(message.len()).unwrap_or(u16::MAX).max(1);
+        let mut list_keys = shortcut_lines(
+            &[
+                ("↑/↓ j/k", "move"),
+                ("gg/G", "jump"),
+                ("/", "filter"),
+                ("s", "sort"),
+                ("y", "key"),
+                ("Y", "entry"),
+            ],
+            width,
+        );
+        list_keys.extend(shortcut_lines(
+            &[
+                ("Enter", "copy & exit"),
+                ("a", "arXiv"),
+                ("i", "INSPIRE"),
+                ("q", "quit"),
+            ],
+            width,
+        ));
+        let sort_keys = shortcut_lines(
+            &[
+                ("←/→ ↑/↓ j/k", "field"),
+                ("d", "toggle order"),
+                ("Enter", "apply"),
+                ("Esc", "cancel"),
+            ],
+            width,
+        );
+        let guide_height =
+            u16::try_from(list_keys.len().max(1 + sort_keys.len())).unwrap_or(u16::MAX);
         let keys = match self.mode {
-            Mode::Filter { .. } => "Enter apply filter  Esc cancel",
-            Mode::Sort(_) => "↑/↓ j/k move  d toggle asc/desc  Enter apply  Esc cancel",
-            Mode::List => {
-                "↑/↓ j/k move  gg/G jump  / filter  s sort  y key  Y entry\nEnter copy & exit  a arXiv  i INSPIRE  q quit"
+            Mode::Filter { .. } => {
+                shortcut_lines(&[("Enter", "apply filter"), ("Esc", "cancel")], width)
             }
+            Mode::Sort(choice) => {
+                let field = Line::from(vec![
+                    Span::raw("Sort by  "),
+                    Span::styled(SORTS[choice.field].1, accent_style()),
+                    Span::raw(format!(" ({})", choice.direction_label())),
+                ]);
+                std::iter::once(field).chain(sort_keys).collect()
+            }
+            Mode::List => list_keys,
         };
-        let keys = wrapped(keys, frame.area().width);
-        let guide_height = u16::try_from(keys.len()).unwrap_or(u16::MAX);
         let [header, warning_area, filter, body, status, guide] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(warning),
@@ -338,43 +380,26 @@ impl Browser {
             Mode::Filter { .. } => {
                 frame.render_widget(Paragraph::new(format!("/{}▏", self.query)), filter);
             }
-            Mode::Sort(choice) => {
-                frame.render_widget(
-                    Paragraph::new(format!("Sort by ({})", choice.direction_label())),
-                    filter,
-                );
-                let chooser =
-                    List::new(SORTS.map(|(_, label)| label)).highlight_style(selected_style());
-                frame.render_stateful_widget(
-                    chooser,
-                    body,
-                    &mut ListState::default().with_selected(Some(choice.field)),
-                );
-            }
-            Mode::List => {
+            Mode::List | Mode::Sort(_) => {
                 if !self.query.is_empty() {
                     frame.render_widget(Paragraph::new(format!("Filter: {}", self.query)), filter);
                 }
             }
         };
-        if !matches!(self.mode, Mode::Sort(_)) {
-            if self.visible.is_empty() {
-                let message = if self.bib.papers.is_empty() {
-                    "No entries"
-                } else {
-                    "No matching papers"
-                };
-                frame.render_widget(Paragraph::new(message), body);
+        if self.visible.is_empty() {
+            let message = if self.bib.papers.is_empty() {
+                "No entries"
             } else {
-                let entries = self
-                    .visible
-                    .iter()
-                    .map(|&id| paper_item(&self.bib.papers[id]));
-                let list = List::new(entries)
-                    .block(Block::new().padding(Padding::horizontal(1)))
-                    .highlight_style(selected_style());
-                frame.render_stateful_widget(list, body, &mut self.list);
-            }
+                "No matching papers"
+            };
+            frame.render_widget(Paragraph::new(message), body);
+        } else {
+            let entries = self
+                .visible
+                .iter()
+                .map(|&id| paper_item(&self.bib.papers[id]));
+            let list = List::new(entries).highlight_style(accent_style());
+            frame.render_stateful_widget(list, body, &mut self.list);
         }
         frame.render_widget(Paragraph::new(message), status);
         frame.render_widget(Paragraph::new(keys), guide);
@@ -401,7 +426,28 @@ fn wrapped(text: &str, width: u16) -> Vec<Line<'static>> {
     lines
 }
 
-fn selected_style() -> Style {
+fn shortcut_lines<'a>(shortcuts: &[(&'a str, &'a str)], width: u16) -> Vec<Line<'a>> {
+    let mut lines = Vec::new();
+    let mut line = Line::default();
+    for &(key, action) in shortcuts {
+        let key = Span::styled(key, accent_style());
+        let action = Span::raw(action);
+        if !line.spans.is_empty() {
+            if line.width() + key.width() + action.width() + 3 > usize::from(width) {
+                lines.push(std::mem::take(&mut line));
+            } else {
+                line.push_span("  ");
+            }
+        }
+        line.push_span(key);
+        line.push_span(" ");
+        line.push_span(action);
+    }
+    lines.push(line);
+    lines
+}
+
+fn accent_style() -> Style {
     Style::default().fg(Color::Cyan)
 }
 
@@ -597,20 +643,50 @@ mod tests {
     }
 
     #[test]
-    fn renders_padded_bold_papers_with_foreground_selection() {
+    fn renders_spaced_bold_papers_and_accented_shortcuts() {
         let mut app = browser();
         let mut terminal = Terminal::new(TestBackend::new(80, 12)).unwrap();
         terminal.draw(|frame| app.draw(frame, "refs.bib")).unwrap();
         let buffer = terminal.backend().buffer();
         for row in [2, 3] {
-            let cell = &buffer[(1, row)];
-            assert_eq!(buffer[(0, row)].symbol(), " ");
+            let cell = &buffer[(0, row)];
             assert_eq!(cell.fg, Color::Cyan);
             assert_eq!(cell.bg, Color::Reset);
             assert_eq!(cell.modifier, Modifier::BOLD);
         }
-        assert_eq!(buffer[(1, 4)].symbol(), " ");
-        assert_eq!(buffer[(1, 5)].symbol(), "A");
-        assert_eq!(buffer[(1, 5)].fg, Color::Reset);
+        assert_eq!(buffer[(0, 4)].symbol(), " ");
+        assert_eq!(buffer[(0, 5)].symbol(), "A");
+        assert_eq!(buffer[(0, 5)].fg, Color::Reset);
+        assert_eq!(buffer[(0, 10)].symbol(), "↑");
+        assert_eq!(buffer[(0, 10)].fg, Color::Cyan);
+        assert_eq!(buffer[(8, 10)].symbol(), "m");
+        assert_eq!(buffer[(8, 10)].fg, Color::Reset);
+    }
+
+    #[test]
+    fn sort_changes_only_the_shortcut_area_until_applied() {
+        use KeyCode::{Char, Right};
+
+        let mut app = browser();
+        let mut desktop = FakeDesktop::default();
+        let mut terminal = Terminal::new(TestBackend::new(40, 16)).unwrap();
+        terminal.draw(|frame| app.draw(frame, "refs.bib")).unwrap();
+        let before = terminal.backend().buffer().clone();
+        for code in [Char('s'), Right, Char('d')] {
+            assert!(!key(&mut app, &mut desktop, code));
+        }
+        terminal.draw(|frame| app.draw(frame, "refs.bib")).unwrap();
+        let after = terminal.backend().buffer();
+        for row in 0..12 {
+            for col in 0..40 {
+                assert_eq!(before[(col, row)], after[(col, row)]);
+            }
+        }
+        let palette: String = after.content()[12 * 40..]
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(palette.contains("Sort by  Key (desc)"));
+        assert!(palette.contains("d toggle order"));
     }
 }
