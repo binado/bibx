@@ -150,18 +150,15 @@ name = "bibx"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "arboard",
  "assert_cmd",
  "bibx-core",
  "bibx-mdtest",
+ "bibx-tui",
  "clap",
  "comfy-table",
- "crossterm",
  "datatest-stable",
  "flate2",
- "open",
  "predicates",
- "ratatui",
  "serde_json",
  "tar",
  "tempfile",
@@ -198,6 +195,18 @@ version = "0.1.0"
 dependencies = [
  "biblatex",
  "proptest",
+]
+
+[[package]]
+name = "bibx-tui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "bibx-core",
+ "crossterm",
+ "open",
+ "ratatui",
 ]
 
 [[package]]

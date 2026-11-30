@@ -18,15 +18,10 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 bibx-core.workspace = true
+bibx-tui.workspace = true
 clap.workspace = true
 comfy-table.workspace = true
-crossterm = "0.29"
-open = "5.3"
-ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_29"] }
 serde_json.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-arboard = { version = "3", default-features = false }
 
 [dev-dependencies]
 bibx-core = { workspace = true, features = ["testing"] }

@@ -12,12 +12,16 @@ repository = "https://github.com/binado/bibx"
 
 [workspace.dependencies]
 anyhow = "1"
+arboard = { version = "3", default-features = false }
 biblatex = "0.12"
 clap = { version = "4", features = ["derive", "env"] }
 comfy-table = "7"
+crossterm = "0.29"
 directories = "6"
 flate2 = "1"
 indexmap = "2"
+open = "5.3"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_29"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
@@ -28,6 +32,7 @@ url = "2"
 # Version is required so cargo publish can rewrite path deps for crates.io.
 bibx-parser = { path = "crates/bibx-parser", version = "0.1.0" }
 bibx-core = { path = "crates/bibx-core", version = "0.1.0" }
+bibx-tui = { path = "crates/bibx-tui", version = "0.1.0" }
 
 [profile.release]
 lto = "thin"
