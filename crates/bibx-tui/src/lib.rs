@@ -11,7 +11,7 @@ use std::{panic, thread};
 
 use anyhow::{Context, ensure};
 use bibx_core::BibFile;
-use bibx_core::ops::browse::{Bibliography, Direction, Paper, Sort, browse};
+use bibx_core::ops::browse::{Bibliography, Direction, InspireLink, Paper, Sort, browse};
 use crossterm::cursor::Show;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::execute;
@@ -22,6 +22,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use ratatui::{Frame, Terminal};
+use url::Url;
 
 /// Title, details and the blank line below them.
 const ENTRY_HEIGHT: u16 = 3;
@@ -29,13 +30,24 @@ const ENTRY_HEIGHT: u16 = 3;
 /// How often a pending record lookup is checked while no keys arrive.
 const LOOKUP_POLL: Duration = Duration::from_millis(100);
 
-const SORTS: [(Sort, &str); 5] = [
-    (Sort::File, "File order"),
-    (Sort::Key, "Key"),
-    (Sort::Date, "Date"),
-    (Sort::Title, "Title"),
-    (Sort::FirstAuthor, "First author"),
+/// The order of the fields in the sort menu.
+const SORTS: [Sort; 5] = [
+    Sort::File,
+    Sort::Key,
+    Sort::Date,
+    Sort::Title,
+    Sort::FirstAuthor,
 ];
+
+fn sort_label(sort: Sort) -> &'static str {
+    match sort {
+        Sort::File => "File order",
+        Sort::Key => "Key",
+        Sort::Date => "Date",
+        Sort::Title => "Title",
+        Sort::FirstAuthor => "First author",
+    }
+}
 
 /// Browse the bibliography at `path` until the user quits. The UI is drawn on stderr, so
 /// stdin and stderr must be terminals.
@@ -104,10 +116,11 @@ fn restore_on_panic() {
     }));
 }
 
-#[derive(Default)]
 enum Mode {
-    #[default]
-    List,
+    List {
+        /// A first `g` that a second one would complete.
+        pending_g: bool,
+    },
     Filter {
         before: String,
         selected: Option<usize>,
@@ -115,17 +128,33 @@ enum Mode {
     Sort(SortChoice),
 }
 
+impl Mode {
+    const LIST: Self = Self::List { pending_g: false };
+}
+
 #[derive(Clone, Copy)]
 struct SortChoice {
-    field: usize,
+    field: Sort,
     direction: Direction,
 }
 
 impl SortChoice {
-    fn new(field: usize) -> Self {
+    fn new(field: Sort) -> Self {
         Self {
             field,
-            direction: SORTS[field].0.default_direction(),
+            direction: field.default_direction(),
+        }
+    }
+
+    /// The choice after `key` moves through the menu. A new field starts in its default
+    /// direction.
+    fn moved(self, key: KeyCode) -> Self {
+        let index = SORTS.iter().position(|&sort| sort == self.field);
+        let field = SORTS[moved(index.unwrap_or_default(), SORTS.len(), key)];
+        if field == self.field {
+            self
+        } else {
+            Self::new(field)
         }
     }
 
@@ -141,7 +170,7 @@ impl SortChoice {
 struct Lookup {
     key: String,
     arxiv_id: String,
-    search: Option<String>,
+    search: Url,
     record: platform::RecordUrl,
 }
 
@@ -150,7 +179,6 @@ struct Browser {
     mode: Mode,
     query: String,
     sort: SortChoice,
-    pending_g: bool,
     visible: Vec<usize>,
     list: ListState,
     status: Option<String>,
@@ -161,10 +189,9 @@ impl Browser {
     fn new(bib: Bibliography) -> Self {
         let mut app = Self {
             bib,
-            mode: Mode::List,
+            mode: Mode::LIST,
             query: String::new(),
-            sort: SortChoice::new(0),
-            pending_g: false,
+            sort: SortChoice::new(Sort::File),
             visible: Vec::new(),
             list: ListState::default(),
             status: None,
@@ -179,9 +206,9 @@ impl Browser {
     }
 
     fn refresh(&mut self, preferred: Option<usize>) {
-        self.visible =
-            self.bib
-                .visible_in_order(&self.query, SORTS[self.sort.field].0, self.sort.direction);
+        self.visible = self
+            .bib
+            .visible(&self.query, self.sort.field, self.sort.direction);
         let selected = preferred
             .and_then(|id| self.visible.iter().position(|&visible| visible == id))
             .or_else(|| (!self.visible.is_empty()).then_some(0));
@@ -199,25 +226,30 @@ impl Browser {
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
         {
-            self.pending_g = false;
+            if let Mode::List { pending_g } = &mut self.mode {
+                *pending_g = false;
+            }
             return ControlFlow::Continue(());
         }
         match (&self.mode, key.code) {
-            (Mode::List, KeyCode::Char('s')) | (Mode::Sort(_), _) => {}
+            (Mode::List { .. }, KeyCode::Char('s')) | (Mode::Sort(_), _) => {}
             _ => self.status = None,
         }
         let selected = self.selected_id();
         match &mut self.mode {
-            Mode::List => return self.list_key(key.code, selected, desktop),
+            Mode::List { pending_g } => {
+                let pending_g = std::mem::take(pending_g);
+                return self.list_key(key.code, pending_g, selected, desktop);
+            }
             Mode::Filter {
                 before,
                 selected: original,
             } => match key.code {
-                KeyCode::Enter => self.mode = Mode::List,
+                KeyCode::Enter => self.mode = Mode::LIST,
                 KeyCode::Esc => {
                     self.query = std::mem::take(before);
                     let original = *original;
-                    self.mode = Mode::List;
+                    self.mode = Mode::LIST;
                     self.refresh(original);
                 }
                 KeyCode::Backspace => {
@@ -233,26 +265,18 @@ impl Browser {
             Mode::Sort(choice) => match key.code {
                 KeyCode::Enter => {
                     self.sort = *choice;
-                    self.mode = Mode::List;
+                    self.mode = Mode::LIST;
                     self.refresh(selected);
                 }
-                KeyCode::Esc => self.mode = Mode::List,
-                KeyCode::Char('d') => {
-                    choice.direction = match choice.direction {
-                        Direction::Ascending => Direction::Descending,
-                        Direction::Descending => Direction::Ascending,
-                    };
-                }
+                KeyCode::Esc => self.mode = Mode::LIST,
+                KeyCode::Char('d') => choice.direction = choice.direction.reversed(),
                 code => {
                     let code = match code {
                         KeyCode::Left => KeyCode::Up,
                         KeyCode::Right => KeyCode::Down,
                         code => code,
                     };
-                    let field = moved(choice.field, SORTS.len(), code);
-                    if field != choice.field {
-                        *choice = SortChoice::new(field);
-                    }
+                    *choice = choice.moved(code);
                 }
             },
         }
@@ -262,10 +286,10 @@ impl Browser {
     fn list_key(
         &mut self,
         code: KeyCode,
+        pending_g: bool,
         selected: Option<usize>,
         desktop: &mut impl platform::Actions,
     ) -> ControlFlow<()> {
-        let pending_g = std::mem::take(&mut self.pending_g);
         match code {
             KeyCode::Char('q') => return ControlFlow::Break(()),
             KeyCode::Char('/') => {
@@ -282,7 +306,7 @@ impl Browser {
                 let paper = &self.bib.papers[id];
                 match code {
                     KeyCode::Char('g') if pending_g => self.list.select(Some(0)),
-                    KeyCode::Char('g') => self.pending_g = true,
+                    KeyCode::Char('g') => self.mode = Mode::List { pending_g: true },
                     KeyCode::Char('G') => self.list.select(Some(self.visible.len() - 1)),
                     KeyCode::Char('y') | KeyCode::Enter => match desktop.copy(&paper.key) {
                         Ok(()) if code == KeyCode::Enter => return ControlFlow::Break(()),
@@ -319,27 +343,29 @@ impl Browser {
             return;
         }
         let paper = &self.bib.papers[id];
-        let search = paper.inspire.as_ref().map(|url| url.as_str());
-        let Some(arxiv_id) = paper.inspire_arxiv_id() else {
-            self.status = Some(open_provider(desktop, "INSPIRE", search));
-            return;
+        let (arxiv_id, search) = match &paper.inspire {
+            Some(InspireLink::ArxivSearch { arxiv_id, search }) => (arxiv_id, search),
+            Some(InspireLink::Record(url) | InspireLink::DoiSearch(url)) => {
+                self.status = Some(open_provider(desktop, "INSPIRE", Some(url.as_str())));
+                return;
+            }
+            None => {
+                self.status = Some(open_provider(desktop, "INSPIRE", None));
+                return;
+            }
         };
         match desktop.inspire_record_url(arxiv_id) {
             Ok(record) => {
                 self.lookup = Some(Lookup {
                     key: paper.key.clone(),
-                    arxiv_id: arxiv_id.to_owned(),
-                    search: search.map(str::to_owned),
+                    arxiv_id: arxiv_id.clone(),
+                    search: search.clone(),
                     record,
                 });
             }
             Err(err) => {
-                self.status = Some(open_search(
-                    desktop,
-                    &paper.key,
-                    search,
-                    &format!("{err:#}"),
-                ));
+                let reason = format!("{err:#}");
+                self.status = Some(open_search(desktop, &paper.key, search, &reason));
             }
         }
     }
@@ -355,7 +381,7 @@ impl Browser {
             Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!("the lookup stopped")),
         };
         self.status = Some(match answer {
-            Ok(record) => open_provider(desktop, "INSPIRE", Some(&record)),
+            Ok(record) => open_provider(desktop, "INSPIRE", Some(record.as_str())),
             Err(err) => {
                 let reason = match err.downcast_ref() {
                     Some(bibx_core::Error::NotFound(_)) => {
@@ -363,7 +389,7 @@ impl Browser {
                     }
                     _ => format!("{err:#}"),
                 };
-                open_search(desktop, &lookup.key, lookup.search.as_deref(), &reason)
+                open_search(desktop, &lookup.key, &lookup.search, &reason)
             }
         });
         self.lookup = None;
@@ -430,12 +456,12 @@ impl Browser {
             Mode::Sort(choice) => {
                 let field = Line::from(vec![
                     Span::raw("Sort by  "),
-                    Span::styled(SORTS[choice.field].1, accent_style()),
+                    Span::styled(sort_label(choice.field), accent_style()),
                     Span::raw(format!(" ({})", choice.direction_label())),
                 ]);
                 std::iter::once(field).chain(sort_keys).collect()
             }
-            Mode::List => list_keys,
+            Mode::List { .. } => list_keys,
         };
         let [header, warning_area, filter, body, status, guide] = Layout::vertical([
             Constraint::Length(1),
@@ -451,7 +477,7 @@ impl Browser {
                 "{filename}  ·  {}/{} papers  ·  {} ({})",
                 self.visible.len(),
                 self.bib.papers.len(),
-                SORTS[self.sort.field].1,
+                sort_label(self.sort.field),
                 self.sort.direction_label(),
             )),
             header,
@@ -468,7 +494,7 @@ impl Browser {
             Mode::Filter { .. } => {
                 frame.render_widget(Paragraph::new(format!("/{}▏", self.query)), filter);
             }
-            Mode::List | Mode::Sort(_) => {
+            Mode::List { .. } | Mode::Sort(_) => {
                 if !self.query.is_empty() {
                     frame.render_widget(Paragraph::new(format!("Filter: {}", self.query)), filter);
                 }
@@ -582,13 +608,8 @@ fn open_provider(desktop: &mut impl platform::Actions, name: &str, url: Option<&
     }
 }
 
-fn open_search(
-    desktop: &mut impl platform::Actions,
-    key: &str,
-    url: Option<&str>,
-    reason: &str,
-) -> String {
-    let opened = open_provider(desktop, "INSPIRE search", url);
+fn open_search(desktop: &mut impl platform::Actions, key: &str, url: &Url, reason: &str) -> String {
+    let opened = open_provider(desktop, "INSPIRE search", Some(url.as_str()));
     format!("{opened}\nRecord lookup for {key} failed: {reason}")
 }
 
@@ -606,14 +627,14 @@ mod tests {
         copied: Vec<String>,
         opened: Vec<String>,
         lookups: Vec<String>,
-        answers: Vec<mpsc::Sender<anyhow::Result<String>>>,
+        answers: Vec<mpsc::Sender<anyhow::Result<Url>>>,
         fail: bool,
     }
 
     impl platform::Actions for FakeDesktop {
-        fn copy(&mut self, key: &str) -> anyhow::Result<()> {
+        fn copy(&mut self, text: &str) -> anyhow::Result<()> {
             ensure!(!self.fail, "clipboard unavailable");
-            self.copied.push(key.to_owned());
+            self.copied.push(text.to_owned());
             Ok(())
         }
 
@@ -767,7 +788,9 @@ mod tests {
         assert!(screen(&mut app, 80, 12).contains("Looking up the INSPIRE record for paper"));
 
         let record_url = "https://inspirehep.net/literature/451647";
-        desktop.answers[0].send(Ok(record_url.to_owned())).unwrap();
+        desktop.answers[0]
+            .send(Ok(Url::parse(record_url).unwrap()))
+            .unwrap();
         app.finish_lookup(&mut desktop);
         assert_eq!(desktop.opened, [record_url]);
         assert_eq!(app.status.as_deref(), Some("Opened INSPIRE"));

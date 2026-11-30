@@ -20,7 +20,7 @@ impl Sort {
     pub fn default_direction(self) -> Direction {
         match self {
             Self::Date => Direction::Descending,
-            _ => Direction::Ascending,
+            Self::File | Self::Key | Self::Title | Self::FirstAuthor => Direction::Ascending,
         }
     }
 }
@@ -32,6 +32,13 @@ pub enum Direction {
 }
 
 impl Direction {
+    pub fn reversed(self) -> Self {
+        match self {
+            Self::Ascending => Self::Descending,
+            Self::Descending => Self::Ascending,
+        }
+    }
+
     fn compare<T: Ord>(self, left: Option<T>, right: Option<T>) -> Ordering {
         match (left, right) {
             (Some(left), Some(right)) => match self {
@@ -45,29 +52,35 @@ impl Direction {
     }
 }
 
+/// Where an entry leads on INSPIRE.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InspireLink {
+    /// The literature page named by the entry's `url`.
+    Record(Url),
+    /// A search by arXiv identifier, which can also be resolved to a literature page.
+    ArxivSearch {
+        arxiv_id: String,
+        search: Url,
+    },
+    DoiSearch(Url),
+}
+
 /// One recovered entry with its decoded display values and optional provider links.
 #[derive(Debug)]
 pub struct Paper {
     pub key: String,
+    /// The entry's source text, from `@` through its closing delimiter.
     pub raw: String,
     pub title: String,
     pub authors: String,
     pub year: String,
     pub arxiv: Option<Url>,
-    pub inspire: Option<Url>,
-    inspire_arxiv_id: Option<String>,
+    pub inspire: Option<InspireLink>,
     key_folded: String,
     title_folded: String,
     authors_folded: String,
     first_author: Option<String>,
     date: Option<DateKey>,
-}
-
-impl Paper {
-    /// arXiv identifier to resolve on demand when no INSPIRE record URL is stored.
-    pub fn inspire_arxiv_id(&self) -> Option<&str> {
-        self.inspire_arxiv_id.as_deref()
-    }
 }
 
 /// Year, month and day, ordered so that a missing part comes before any value of it.
@@ -104,8 +117,7 @@ pub fn browse(file: &BibFile) -> Bibliography {
                 .or_else(|| url_id(Kind::Eprint));
             let arxiv =
                 arxiv_id.and_then(|id| Url::parse(&format!("https://arxiv.org/abs/{id}")).ok());
-            let inspire_id = url_id(Kind::Inspire);
-            let inspire = inspire_link(inspire_id, arxiv_id, doi.as_deref());
+            let inspire = inspire_link(url_id(Kind::Inspire), arxiv_id, doi.as_deref());
             let key = entry.key.value.to_owned();
             Paper {
                 key_folded: key.to_lowercase(),
@@ -121,7 +133,6 @@ pub fn browse(file: &BibFile) -> Bibliography {
                 year,
                 arxiv,
                 inspire,
-                inspire_arxiv_id: arxiv_id.filter(|_| inspire_id.is_none()).map(str::to_owned),
                 date,
             }
         })
@@ -133,14 +144,10 @@ pub fn browse(file: &BibFile) -> Bibliography {
 }
 
 impl Bibliography {
-    /// Indexes of the matching papers, ordered by the selected sort with ties in file order.
-    pub fn visible(&self, query: &str, sort: Sort) -> Vec<usize> {
-        self.visible_in_order(query, sort, sort.default_direction())
-    }
-
-    /// Indexes of matching papers in the requested direction. Missing values
-    /// sort last and ties keep file order.
-    pub fn visible_in_order(&self, query: &str, sort: Sort, direction: Direction) -> Vec<usize> {
+    /// Indexes of the matching papers in the requested order. Papers without the sort
+    /// value (for dates, a date that parses) come last in either direction, and ties keep
+    /// file order. Descending [`Sort::File`] reverses file order.
+    pub fn visible(&self, query: &str, sort: Sort, direction: Direction) -> Vec<usize> {
         let query = query.trim().to_lowercase();
         let mut ids: Vec<_> = self
             .papers
@@ -157,26 +164,33 @@ impl Bibliography {
             })
             .map(|(id, _)| id)
             .collect();
-        match (sort, direction) {
-            (Sort::File, Direction::Ascending) => {}
-            (Sort::File, Direction::Descending) => ids.reverse(),
-            _ => ids.sort_by(|&left, &right| {
-                let (left, right) = (&self.papers[left], &self.papers[right]);
-                match sort {
-                    Sort::File => unreachable!(),
-                    Sort::Key => direction.compare(Some(&left.key_folded), Some(&right.key_folded)),
-                    Sort::Date => direction.compare(left.date, right.date),
-                    Sort::Title => direction.compare(
-                        (!left.title_folded.is_empty()).then_some(&left.title_folded),
-                        (!right.title_folded.is_empty()).then_some(&right.title_folded),
-                    ),
-                    Sort::FirstAuthor => {
-                        direction.compare(left.first_author.as_ref(), right.first_author.as_ref())
-                    }
+        match sort {
+            Sort::File => {
+                if direction == Direction::Descending {
+                    ids.reverse();
                 }
+            }
+            Sort::Key => self.sort_by_value(&mut ids, direction, |p| Some(&p.key_folded)),
+            Sort::Date => self.sort_by_value(&mut ids, direction, |p| p.date),
+            Sort::Title => self.sort_by_value(&mut ids, direction, |p| {
+                (!p.title_folded.is_empty()).then_some(&p.title_folded)
             }),
+            Sort::FirstAuthor => {
+                self.sort_by_value(&mut ids, direction, |p| p.first_author.as_ref());
+            }
         }
         ids
+    }
+
+    fn sort_by_value<'a, T: Ord>(
+        &'a self,
+        ids: &mut [usize],
+        direction: Direction,
+        value: impl Fn(&'a Paper) -> Option<T>,
+    ) {
+        ids.sort_by(|&left, &right| {
+            direction.compare(value(&self.papers[left]), value(&self.papers[right]))
+        });
     }
 }
 
@@ -210,23 +224,29 @@ fn parse_date(text: &str) -> Option<DateKey> {
     Some((start.year, start.month, start.day))
 }
 
-fn inspire_link(record_id: Option<&str>, arxiv_id: Option<&str>, doi: Option<&str>) -> Option<Url> {
+fn inspire_link(
+    record_id: Option<&str>,
+    arxiv_id: Option<&str>,
+    doi: Option<&str>,
+) -> Option<InspireLink> {
     if let Some(id) = record_id {
-        Url::parse(&format!("https://inspirehep.net/literature/{id}")).ok()
-    } else {
-        arxiv_id
-            .map(|id| format!("arxiv:{id}"))
-            .or_else(|| {
-                doi.filter(|doi| !doi.is_empty())
-                    .map(|doi| format!("doi:{doi}"))
-            })
-            .map(|query| {
-                let mut url =
-                    Url::parse("https://inspirehep.net/literature").expect("valid INSPIRE URL");
-                url.query_pairs_mut().append_pair("q", &query);
-                url
-            })
+        let record = Url::parse(&format!("https://inspirehep.net/literature/{id}"));
+        return record.ok().map(InspireLink::Record);
     }
+    if let Some(id) = arxiv_id {
+        return Some(InspireLink::ArxivSearch {
+            arxiv_id: id.to_owned(),
+            search: inspire_search(&format!("arxiv:{id}")),
+        });
+    }
+    doi.filter(|doi| !doi.is_empty())
+        .map(|doi| InspireLink::DoiSearch(inspire_search(&format!("doi:{doi}"))))
+}
+
+fn inspire_search(query: &str) -> Url {
+    let mut url = Url::parse("https://inspirehep.net/literature").expect("valid INSPIRE URL");
+    url.query_pairs_mut().append_pair("q", query);
+    url
 }
 
 #[cfg(test)]
@@ -235,6 +255,10 @@ mod tests {
 
     fn project(src: &str) -> Bibliography {
         browse(&BibFile::from_source("refs.bib", src.to_owned()))
+    }
+
+    fn in_default_order(bib: &Bibliography, query: &str, sort: Sort) -> Vec<usize> {
+        bib.visible(query, sort, sort.default_direction())
     }
 
     #[test]
@@ -250,22 +274,26 @@ mod tests {
         assert_eq!(bib.papers[0].title, "Beta & Co");
         assert_eq!(bib.papers[2].authors, "Juan Müller");
         assert_eq!(bib.papers[0].year, "2024");
-        assert_eq!(bib.visible("BETA &", Sort::File), [0, 2]);
-        assert_eq!(bib.visible("MÜLLER", Sort::File), [2]);
-        assert_eq!(bib.visible("BLANK", Sort::File), [3]);
-        assert!(bib.visible("missing", Sort::File).is_empty());
-        assert_eq!(bib.visible("", Sort::File), [0, 1, 2, 3]);
-        assert_eq!(bib.visible("", Sort::Key), [1, 3, 0, 2]);
-        assert_eq!(bib.visible("", Sort::Date), [2, 0, 1, 3]);
-        assert_eq!(bib.visible("", Sort::Title), [1, 0, 2, 3]);
-        assert_eq!(bib.visible("", Sort::FirstAuthor), [1, 2, 0, 3]);
+        assert_eq!(in_default_order(&bib, "BETA &", Sort::File), [0, 2]);
+        assert_eq!(in_default_order(&bib, "MÜLLER", Sort::File), [2]);
+        assert_eq!(in_default_order(&bib, "BLANK", Sort::File), [3]);
+        assert!(in_default_order(&bib, "missing", Sort::File).is_empty());
+        assert_eq!(in_default_order(&bib, "", Sort::File), [0, 1, 2, 3]);
+        assert_eq!(in_default_order(&bib, "", Sort::Key), [1, 3, 0, 2]);
+        assert_eq!(in_default_order(&bib, "", Sort::Date), [2, 0, 1, 3]);
+        assert_eq!(in_default_order(&bib, "", Sort::Title), [1, 0, 2, 3]);
+        assert_eq!(in_default_order(&bib, "", Sort::FirstAuthor), [1, 2, 0, 3]);
         assert_eq!(
-            bib.visible_in_order("", Sort::Title, Direction::Descending),
+            bib.visible("", Sort::Title, Direction::Descending),
             [0, 2, 1, 3]
         );
         assert_eq!(
-            bib.visible_in_order("", Sort::Date, Direction::Ascending),
+            bib.visible("", Sort::Date, Direction::Ascending),
             [1, 0, 2, 3]
+        );
+        assert_eq!(
+            bib.visible("", Sort::File, Direction::Descending),
+            [3, 2, 1, 0]
         );
     }
 
@@ -332,23 +360,29 @@ mod tests {
             rows[0].arxiv.as_ref().unwrap().as_str(),
             "https://arxiv.org/abs/hep-th/9711200"
         );
+        let url = |text| Url::parse(text).unwrap();
         assert_eq!(
-            rows[0].inspire.as_ref().unwrap().as_str(),
-            "https://inspirehep.net/literature/451647"
+            rows[0].inspire,
+            Some(InspireLink::Record(url(
+                "https://inspirehep.net/literature/451647"
+            )))
         );
-        assert_eq!(rows[0].inspire_arxiv_id(), None);
         assert_eq!(
             rows[1].arxiv.as_ref().unwrap().as_str(),
             "https://arxiv.org/abs/2005.12345"
         );
         assert_eq!(
-            rows[1].inspire.as_ref().unwrap().query(),
-            Some("q=arxiv%3A2005.12345")
+            rows[1].inspire,
+            Some(InspireLink::ArxivSearch {
+                arxiv_id: "2005.12345".to_owned(),
+                search: url("https://inspirehep.net/literature?q=arxiv%3A2005.12345"),
+            })
         );
-        assert_eq!(rows[1].inspire_arxiv_id(), Some("2005.12345"));
         assert_eq!(
-            rows[2].inspire.as_ref().unwrap().query(),
-            Some("q=doi%3A10.1%2Fa%26b")
+            rows[2].inspire,
+            Some(InspireLink::DoiSearch(url(
+                "https://inspirehep.net/literature?q=doi%3A10.1%2Fa%26b"
+            )))
         );
         assert!(rows[3].arxiv.is_none() && rows[3].inspire.is_none());
     }

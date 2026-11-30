@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use bibx_core::provider::inspire::Inspire;
+use url::Url;
 
 /// The limit for each helper and record lookup. Keys are not read while a helper runs.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -16,7 +17,7 @@ pub(super) trait Actions {
 }
 
 /// Receives the single answer of a record lookup.
-pub(super) type RecordUrl = mpsc::Receiver<anyhow::Result<String>>;
+pub(super) type RecordUrl = mpsc::Receiver<anyhow::Result<Url>>;
 
 pub(super) struct Desktop;
 
@@ -34,7 +35,7 @@ impl Actions for Desktop {
 
     fn inspire_record_url(&mut self, arxiv_id: &str) -> anyhow::Result<RecordUrl> {
         let arxiv_id = arxiv_id.to_owned();
-        in_background(move || Ok(Inspire::new().arxiv_record_url(&arxiv_id, TIMEOUT)?.into()))
+        in_background(move || Ok(Inspire::new().arxiv_record_url(&arxiv_id, TIMEOUT)?))
             .context("starting the record lookup")
     }
 }
