@@ -8,7 +8,6 @@ use clap::Args;
 use super::check::report;
 use super::{FileArgs, load_quiet, write_stdout};
 
-/// Print the file with each entry and `@string` on one field per line.
 #[derive(Debug, Args)]
 pub struct FmtArgs {
     /// Exit 1 if the file would change, and print nothing.
@@ -29,12 +28,17 @@ pub(crate) fn run(args: FmtArgs) -> anyhow::Result<ExitCode> {
         Ok(plan) => plan,
         Err(diagnostics) => return Ok(report(&file.path, &diagnostics)),
     };
-    let unchanged = plan.new_src == file.src;
+    if plan.mixed_line_endings {
+        eprintln!(
+            "{}: mixed line endings; rebuilt entries use the first one found",
+            file.path.display()
+        );
+    }
     if !args.check && !args.inplace {
         write_stdout("fmt", plan.new_src)?;
         return Ok(ExitCode::SUCCESS);
     }
-    if unchanged {
+    if !plan.changed {
         return Ok(ExitCode::SUCCESS);
     }
     if args.check {

@@ -114,3 +114,46 @@ Usage: bibx fmt --check
 
 For more information, try '--help'.
 ```
+
+## An empty file is already formatted
+
+`empty.bib`:
+
+```bibtex
+```
+
+```console
+$ bibx fmt -f empty.bib --check
+```
+
+## A missing file is an error
+
+```console
+$ bibx fmt -f missing.bib
+? 1
+```
+
+`stderr`:
+
+```text
+error: missing.bib: No such file or directory (os error 2)
+```
+
+## A directory is an error
+
+`dir/refs.bib`:
+
+```bibtex
+@book{k, title = {A}}
+```
+
+```console
+$ bibx fmt -f dir
+? 1
+```
+
+`stderr`:
+
+```text
+error: dir: Is a directory (os error 21)
+```

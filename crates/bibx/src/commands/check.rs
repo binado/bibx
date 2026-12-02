@@ -13,22 +13,25 @@ pub(crate) fn run(args: FileArgs) -> anyhow::Result<ExitCode> {
 /// Print diagnostics the way `bibx check` does and return its exit code.
 pub(crate) fn report(path: &Path, diagnostics: &[Diagnostic<'_>]) -> ExitCode {
     let shown = path.display();
-    let mut code = 0;
+    let code = if diagnostics
+        .iter()
+        .any(|d| matches!(d.kind, DiagnosticKind::Syntax(_)))
+    {
+        1
+    } else if diagnostics.is_empty() {
+        0
+    } else {
+        3
+    };
     for diagnostic in diagnostics {
         let location = diagnostic.location;
         let message = match &diagnostic.kind {
-            DiagnosticKind::Syntax(message) => {
-                code = 1;
-                message.clone()
-            }
+            DiagnosticKind::Syntax(message) => message.clone(),
             DiagnosticKind::DuplicatePaper {
                 id,
                 first_key,
                 first,
             } => {
-                if code == 0 {
-                    code = 3;
-                }
                 format!(
                     "`{id}` repeats `{first_key}` (first occurrence at {shown}:{}:{})",
                     first.line, first.column
@@ -39,18 +42,12 @@ pub(crate) fn report(path: &Path, diagnostics: &[Diagnostic<'_>]) -> ExitCode {
                 first_key,
                 first,
             } => {
-                if code == 0 {
-                    code = 3;
-                }
                 format!(
                     "citation key `{key}` differs only in case from `{first_key}` (first occurrence at {shown}:{}:{})",
                     first.line, first.column
                 )
             }
             DiagnosticKind::DuplicateKey { key, first } => {
-                if code == 0 {
-                    code = 3;
-                }
                 format!(
                     "duplicate citation key `{key}` (first occurrence at {shown}:{}:{})",
                     first.line, first.column
