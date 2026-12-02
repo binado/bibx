@@ -54,7 +54,9 @@ $ bibx fmt -f bad.bib
 bad.bib:2:9: error: expected `=` after the field name
 ```
 
-## Duplicate keys are still formatted
+## Formatting prints to stdout
+
+Duplicate keys are still formatted.
 
 `refs.bib`:
 
@@ -67,8 +69,48 @@ bad.bib:2:9: error: expected `=` after the field name
 $ bibx fmt
 ```
 
+`stdout`:
+
+```text
+@book{same,
+  title = "A"
+}
+@book{same,
+  title = "B"
+}
+```
+
+## `--inplace` rewrites the file
+
+`refs.bib`:
+
+```bibtex
+@book{k, title = {A}}
+```
+
+```console
+$ bibx fmt --inplace
+```
+
 `stderr`:
 
 ```text
 formatted refs.bib
+```
+
+## `--check` and `--inplace` conflict
+
+```console
+$ bibx fmt --check --inplace
+? 2
+```
+
+`stderr`:
+
+```text
+error: the argument '--check' cannot be used with '--inplace'
+
+Usage: bibx fmt --check
+
+For more information, try '--help'.
 ```

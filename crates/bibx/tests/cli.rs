@@ -717,3 +717,38 @@ fn pull_output_preserves_a_file_created_during_the_download() {
         .stderr(predicates::str::contains("--force"));
     assert_eq!(fs::read(&out).unwrap(), b"created during download");
 }
+
+#[test]
+fn fmt_writes_the_file_only_with_inplace() {
+    let (server, dir) = (server(), tempfile::tempdir().unwrap());
+    let path = dir.path().join("refs.bib");
+    let formatted = "@book{k,\n  title = \"A\"\n}\n";
+    fs::write(&path, "@book{k, title = {A}}\n").unwrap();
+
+    bibx(&server, dir.path())
+        .arg("fmt")
+        .assert()
+        .success()
+        .stdout(formatted);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "@book{k, title = {A}}\n"
+    );
+
+    bibx(&server, dir.path())
+        .args(["fmt", "--check"])
+        .assert()
+        .code(1)
+        .stdout("");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "@book{k, title = {A}}\n"
+    );
+
+    bibx(&server, dir.path())
+        .args(["fmt", "--inplace"])
+        .assert()
+        .success()
+        .stdout("");
+    assert_eq!(fs::read_to_string(&path).unwrap(), formatted);
+}

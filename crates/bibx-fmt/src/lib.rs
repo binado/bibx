@@ -8,11 +8,28 @@
 
 use bibx_parser::{Bib, Entry, Field, Item, ValuePart};
 
+/// The line ending written wherever `format` inserts a newline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Newline {
+    Lf,
+    CrLf,
+}
+
+impl Newline {
+    fn as_str(self) -> &'static str {
+        match self {
+            Newline::Lf => "\n",
+            Newline::CrLf => "\r\n",
+        }
+    }
+}
+
 /// Rewrite each entry and `@string` in `bib`.
 ///
-/// `newline` is the file's line ending, `"\n"` or `"\r\n"`. It is used only for newlines
-/// this function inserts. Newlines inside a copied value or a copied item stay as they are.
-pub fn format(src: &str, bib: &Bib<'_>, newline: &str) -> String {
+/// `newline` is used only for newlines this function inserts. Newlines inside a copied value
+/// or a copied item stay as they are.
+pub fn format(src: &str, bib: &Bib<'_>, newline: Newline) -> String {
+    let newline = newline.as_str();
     let mut out = String::with_capacity(src.len());
     for item in &bib.items {
         match item {
@@ -195,6 +212,11 @@ mod tests {
     use super::*;
 
     fn assert_fmt(src: &str, newline: &str, expected: &str) {
+        let newline = if newline == "\r\n" {
+            Newline::CrLf
+        } else {
+            Newline::Lf
+        };
         let once = format(src, &bibx_parser::parse(src), newline);
         assert_eq!(once, expected);
         let twice = format(&once, &bibx_parser::parse(&once), newline);
@@ -365,5 +387,72 @@ C\"
 }
 ";
         assert_fmt(src, "\n", expected);
+    }
+
+    /// One line per entry: type, key, then each field with its parts, quote style erased.
+    fn structure(src: &str) -> Vec<String> {
+        let bib = bibx_parser::parse(src);
+        assert!(
+            bib.items.iter().all(|i| !matches!(i, Item::Error { .. })),
+            "does not parse: {src}"
+        );
+        bib.items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Entry(e) | Item::String(e) => Some(e),
+                _ => None,
+            })
+            .map(|e| {
+                let fields: Vec<String> = e
+                    .fields
+                    .iter()
+                    .map(|f| {
+                        let parts: Vec<String> = f
+                            .value
+                            .iter()
+                            .map(|p| match p.value {
+                                ValuePart::Number(t) => format!("n:{t}"),
+                                ValuePart::Macro(t) => format!("m:{t}"),
+                                ValuePart::Braced(t) | ValuePart::Quoted(t) => {
+                                    format!("t:{}", t.replace("{\"}", "\""))
+                                }
+                            })
+                            .collect();
+                        format!("{}={}", f.name.value, parts.join("#"))
+                    })
+                    .collect();
+                format!("{}|{}|{}", e.kind.value, e.key.value, fields.join("|"))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn formatting_keeps_the_parsed_content_and_every_comment() {
+        let corpus = [
+            "@article{k, title = {A {B} C}, note = \"x{\"}y\", y = 1999}\n",
+            "@article{k, title = {say \"hi\"}, a = {}, b = \"\"}\n",
+            "@article{k, t = {A} % c1\n # {B} # jan,\n % c2\n u = 2 % c3\n}\n",
+            "@article{, t = {50% off}}\n",
+            "@article{k, % only a comment\n}\n",
+            "@string{ jan = \"January\", feb = {February} }\n@book(k2, t = {\u{e9}})\n",
+            "junk % x\n@comment{ % }\n@article{k,\r\n t = {A},\r\n}\r\n",
+            "@article{k, t = {a\\\"b}}\n",
+        ];
+        for src in corpus {
+            let newline = if src.contains("\r\n") {
+                Newline::CrLf
+            } else {
+                Newline::Lf
+            };
+            let out = format(src, &bibx_parser::parse(src), newline);
+            assert_eq!(structure(&out), structure(src), "content changed: {src}");
+            assert_eq!(
+                out.matches('%').count(),
+                src.matches('%').count(),
+                "comment lost: {src}"
+            );
+            let again = format(&out, &bibx_parser::parse(&out), newline);
+            assert_eq!(again, out, "not idempotent: {src}");
+        }
     }
 }

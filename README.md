@@ -22,7 +22,8 @@ bibx list --sort year                   # table; --format json for scripts
 bibx show Maldacena:1997re              # original entry text, through its closing delimiter
 bibx remove Maldacena:1997re            # also eprint:<id>, doi:<doi> and URLs
 bibx check -f refs.bib                  # report syntax errors and duplicate keys (case-insensitive), eprints and DOIs
-bibx fmt -f refs.bib                    # one field per line; `{` entries, quoted values
+bibx fmt -f refs.bib                    # print with one field per line; `{` entries, quoted values
+bibx fmt --inplace                      # rewrite the file instead
 bibx fmt --check                        # exit 1 if formatting would change the file
 bibx pull arxiv:2501.01234v2 -o references.bib   # use --force to overwrite
 bibx pull arxiv:2501.01234v2 --path tex/refs.bib -o references.bib

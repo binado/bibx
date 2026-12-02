@@ -9,7 +9,8 @@ bibx -f refs.bib                  # browse papers and copy keys or full entries
 bibx show Maldacena:1997re        # original entry text
 bibx remove Maldacena:1997re
 bibx check -f refs.bib            # syntax errors and duplicate keys
-bibx fmt --check                  # one field per line; exit 1 if the file would change
+bibx fmt --inplace                # one field per line, written back to the file
+bibx fmt --check                  # exit 1 if the file would change
 bibx pull arxiv:2501.01234v2 > references.bib
 ```
 

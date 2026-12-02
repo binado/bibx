@@ -69,12 +69,13 @@ pub enum Command {
     /// without editing the file. Exits with code 0 for a clean file, 3 for duplicates alone,
     /// 1 for syntax or file errors, and 2 for invalid usage.
     Check(FileArgs),
-    /// Rewrite each entry and `@string` to one field per line.
+    /// Print the file with each entry and `@string` on one field per line.
     ///
     /// Field order and spelling stay as they are. Entries use `{`, and text values
-    /// use quotes. Comments, preambles and the rest of the file are copied. A syntax
-    /// error leaves the file untouched, prints diagnostics and exits 1. `--check` writes nothing and exits 1 if the
-    /// file would change.
+    /// use quotes. Comments, preambles and the rest of the file are copied. Nothing is
+    /// written unless `--inplace` is given. `--check` prints nothing and exits 1 if the
+    /// file would change. A syntax error prints diagnostics, exits 1 and leaves the
+    /// file untouched.
     Fmt(FmtArgs),
     /// Write a submitted arXiv bibliography to stdout.
     Pull(PullArgs),

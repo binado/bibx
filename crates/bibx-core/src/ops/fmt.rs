@@ -1,4 +1,4 @@
-use crate::bibfile::BibFile;
+use crate::bibfile::{BibFile, LineEnding};
 use crate::ops::check::{Diagnostic, DiagnosticKind, check};
 
 /// The result of `fmt`: the whole file with entries and `@string` blocks rebuilt.
@@ -19,8 +19,15 @@ pub fn fmt(file: &BibFile) -> Result<FmtPlan, Vec<Diagnostic<'_>>> {
         return Err(syntax);
     }
     Ok(FmtPlan {
-        new_src: bibx_fmt::format(&file.src, &file.parse(), file.line_ending.as_str()),
+        new_src: bibx_fmt::format(&file.src, &file.parse(), newline(file.line_ending)),
     })
+}
+
+fn newline(line_ending: LineEnding) -> bibx_fmt::Newline {
+    match line_ending {
+        LineEnding::Lf => bibx_fmt::Newline::Lf,
+        LineEnding::Crlf => bibx_fmt::Newline::CrLf,
+    }
 }
 
 #[cfg(test)]
