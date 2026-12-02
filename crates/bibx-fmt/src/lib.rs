@@ -74,6 +74,10 @@ fn render_record(src: &str, entry: &Entry<'_>, newline: &str, out: &mut String) 
     out.push_str(newline);
     push_comments(&leading, newline, out);
     for (i, field) in entry.fields.iter().enumerate() {
+        if let Some(value) = field.value.first() {
+            let before_value = comments_in(src, field.name.span.end, value.span.start);
+            push_comments(&before_value, newline, out);
+        }
         out.push_str("  ");
         out.push_str(field.name.value);
         out.push_str(" = ");
@@ -203,6 +207,21 @@ mod tests {
   title = {A {B}
   % stays in the value
 C}
+}
+";
+        assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn comments_between_a_name_and_its_value_stay() {
+        let src =
+            "@article{k,\n  title % before equals\n  = {A},\n  year = % before value\n  1999\n}\n";
+        let expected = "\
+@article{k,
+  % before equals
+  title = {A},
+  % before value
+  year = 1999
 }
 ";
         assert_fmt(src, "\n", expected);
