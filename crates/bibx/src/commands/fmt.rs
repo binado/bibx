@@ -1,3 +1,4 @@
+use std::io::{self, Write};
 use std::process::ExitCode;
 
 use bibx_core::ops::fmt::fmt;
@@ -32,6 +33,6 @@ pub(crate) fn run(args: FmtArgs) -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::from(1));
     }
     atomic_write_if_unchanged(&file.path, &file.src, plan.new_src.as_bytes())?;
-    eprintln!("formatted {}", file.path.display());
+    let _ = writeln!(io::stderr(), "formatted {}", file.path.display());
     Ok(ExitCode::SUCCESS)
 }

@@ -3,8 +3,8 @@
 //! [`Comment`](bibx_parser::Item::Comment), [`Preamble`](bibx_parser::Item::Preamble), and
 //! [`Error`](bibx_parser::Item::Error) items are copied byte for byte. Field order, names,
 //! keys, and entry types stay as spelled. Every entry and `@string` uses `{` `}`. Text
-//! values use quotes; numbers and abbreviations stay bare. Nothing here folds case, sorts,
-//! expands macros, or decodes LaTeX.
+//! values use quotes; numbers and abbreviations stay bare. `%` comments inside an entry
+//! are kept but moved onto their own indented lines.
 
 use bibx_parser::{Bib, Entry, Field, Item, ValuePart};
 
@@ -16,9 +16,8 @@ pub fn format(src: &str, bib: &Bib<'_>, newline: &str) -> String {
     let mut out = String::with_capacity(src.len());
     for item in &bib.items {
         match item {
-            Item::Entry(entry) | Item::String(entry) => {
-                render_record(src, entry, newline, &mut out)
-            }
+            Item::Entry(entry) => render_record(src, entry, true, newline, &mut out),
+            Item::String(entry) => render_record(src, entry, false, newline, &mut out),
             Item::Preamble(span) | Item::Comment(span) => out.push_str(span.text(src)),
             Item::Error { span, .. } => out.push_str(span.text(src)),
         }
@@ -26,8 +25,9 @@ pub fn format(src: &str, bib: &Bib<'_>, newline: &str) -> String {
     out
 }
 
-/// `@type{key}` or `@string{...}`, rebuilt over `entry`'s span.
-fn render_record(src: &str, entry: &Entry<'_>, newline: &str, out: &mut String) {
+/// Rebuild one entry (`keyed`) or `@string` block. Copies the span unchanged if no opening
+/// delimiter is found.
+fn render_record(src: &str, entry: &Entry<'_>, keyed: bool, newline: &str, out: &mut String) {
     let Some((open_at, _)) = open_delimiter(src, entry) else {
         out.push_str(entry.span.text(src));
         return;
@@ -66,17 +66,14 @@ fn render_record(src: &str, entry: &Entry<'_>, newline: &str, out: &mut String) 
         return;
     }
 
-    if !entry.key.value.is_empty() {
+    if keyed {
         out.push_str(entry.key.value);
         out.push(',');
     }
     out.push_str(newline);
     push_comments(&leading, newline, out);
     for (i, field) in entry.fields.iter().enumerate() {
-        if let Some(value) = field.value.first() {
-            let before_value = comments_in(src, field.name.span.end, value.span.start);
-            push_comments(&before_value, newline, out);
-        }
+        push_comments(&value_comments(src, field), newline, out);
         out.push_str("  ");
         out.push_str(field.name.value);
         out.push_str(" = ");
@@ -91,6 +88,18 @@ fn render_record(src: &str, entry: &Entry<'_>, newline: &str, out: &mut String) 
     }
     push_comments(&trailing, newline, out);
     out.push('}');
+}
+
+/// `%` comments between a field's name and its value, and around each `#`.
+fn value_comments<'a>(src: &'a str, field: &Field<'_>) -> Vec<&'a str> {
+    let mut comments = Vec::new();
+    let mut from = field.name.span.end;
+    for part in &field.value {
+        comments.extend(comments_in(src, from, part.span.start));
+        from = part.span.end;
+    }
+    comments.extend(comments_in(src, from, field.span.end));
+    comments
 }
 
 /// Text in quotes, numbers and abbreviations bare, pieces joined by ` # `.
@@ -150,7 +159,7 @@ fn open_delimiter(src: &str, entry: &Entry<'_>) -> Option<(usize, u8)> {
     None
 }
 
-/// `%` comments in `start..end`, each from `%` through the end of its source line.
+/// `%` comments in `start..end`, each running to the end of its line or of the range.
 fn comments_in(src: &str, start: usize, end: usize) -> Vec<&str> {
     if src.get(start..end).is_none() {
         return Vec::new();
@@ -277,6 +286,30 @@ C\"
 }
 ";
         assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn comments_between_concatenated_parts_stay() {
+        let src =
+            "@article{k,\n  title = {A} % mid\n  # {B},\n  note = {C} # % after hash\n  {D}\n}\n";
+        let expected = "\
+@article{k,
+  % mid
+  title = \"A\" # \"B\",
+  % after hash
+  note = \"C\" # \"D\"
+}
+";
+        assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn an_empty_key_keeps_its_comma() {
+        assert_fmt(
+            "@article{, title = {A}}\n",
+            "\n",
+            "@article{,\n  title = \"A\"\n}\n",
+        );
     }
 
     #[test]

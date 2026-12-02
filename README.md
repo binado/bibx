@@ -35,7 +35,7 @@ For commands that work with a local bibliography, set the bib file with `-f/--fi
 
 ## Features
 
-- Edits are byte-range splices: the rest of the file stays byte for byte, and line endings (LF or CRLF) are kept
+- `add` and `remove` are byte-range splices: the rest of the file stays byte for byte, and line endings (LF or CRLF) are kept
 - `fmt` rebuilds each entry and `@string` (one field per line) and copies every other byte
 - Identifiers of the form `<kind>:<value>` (key, eprint, doi, inspire), with `arxiv:` as an alias for `eprint:`
 - `add`, `show` and `remove` accept an arXiv abstract or PDF URL or an INSPIRE literature record URL, with or without a `url:` prefix; `add` also accepts a bare arXiv id

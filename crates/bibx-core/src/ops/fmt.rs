@@ -8,7 +8,8 @@ pub struct FmtPlan {
 }
 
 /// Rebuild entries and `@string` blocks. A syntax diagnostic produces no plan, so the
-/// caller leaves the file as it is. Duplicate keys still format.
+/// caller leaves the file as it is; `Err` holds the syntax diagnostics only. Duplicate keys
+/// still format.
 pub fn fmt(file: &BibFile) -> Result<FmtPlan, Vec<Diagnostic<'_>>> {
     let syntax: Vec<_> = check(file)
         .into_iter()

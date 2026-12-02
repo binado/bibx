@@ -73,7 +73,7 @@ pub enum Command {
     ///
     /// Field order and spelling stay as they are. Entries use `{`, and text values
     /// use quotes. Comments, preambles and the rest of the file are copied. A syntax
-    /// error leaves the file untouched. `--check` writes nothing and exits 1 if the
+    /// error leaves the file untouched, prints diagnostics and exits 1. `--check` writes nothing and exits 1 if the
     /// file would change.
     Fmt(FmtArgs),
     /// Write a submitted arXiv bibliography to stdout.

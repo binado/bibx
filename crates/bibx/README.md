@@ -1,6 +1,6 @@
 # bibx
 
-Inspect, check and edit BibTeX files from the command line, and pull submitted bibliographies from arXiv. Edits are byte-range splices, so the rest of your `.bib` file stays byte for byte. `fmt` rebuilds entries and `@string` blocks and copies everything else.
+Inspect, check and edit BibTeX files from the command line, and pull submitted bibliographies from arXiv. `add` and `remove` are byte-range splices, so the rest of your `.bib` file stays byte for byte. `fmt` rebuilds entries and `@string` blocks and copies everything else.
 
 ```sh
 bibx add arxiv:hep-th/9711200     # fetch from INSPIRE, append, and print the entry
