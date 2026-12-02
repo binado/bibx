@@ -4,7 +4,7 @@
 
 ```bibtex
 @article{Key,
-  title = {A}
+  title = "A"
 }
 ```
 

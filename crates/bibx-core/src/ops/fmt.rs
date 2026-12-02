@@ -43,7 +43,7 @@ mod tests {
         let plan = fmt(&file).unwrap();
         assert_eq!(
             plan.new_src,
-            "@book{same,\n  title = {A}\n}\n@book{same,\n  title = {B}\n}\n"
+            "@book{same,\n  title = \"A\"\n}\n@book{same,\n  title = \"B\"\n}\n"
         );
     }
 
@@ -51,6 +51,6 @@ mod tests {
     fn uses_the_file_line_ending() {
         let file = BibFile::from_source("t.bib", "@book{k, title = {A}}\r\n".into());
         let plan = fmt(&file).unwrap();
-        assert_eq!(plan.new_src, "@book{k,\r\n  title = {A}\r\n}\r\n");
+        assert_eq!(plan.new_src, "@book{k,\r\n  title = \"A\"\r\n}\r\n");
     }
 }

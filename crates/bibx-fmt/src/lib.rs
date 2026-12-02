@@ -2,11 +2,11 @@
 //!
 //! [`Comment`](bibx_parser::Item::Comment), [`Preamble`](bibx_parser::Item::Preamble), and
 //! [`Error`](bibx_parser::Item::Error) items are copied byte for byte. Field order, names,
-//! keys, entry types, and the `{` or `(` delimiter stay as spelled. Each value is copied
-//! with [`Field::raw`](bibx_parser::Field::raw), delimiters and `#` included. Nothing here
-//! folds case, sorts, expands macros, or decodes LaTeX.
+//! keys, and entry types stay as spelled. Every entry and `@string` uses `{` `}`. Text
+//! values use quotes; numbers and abbreviations stay bare. Nothing here folds case, sorts,
+//! expands macros, or decodes LaTeX.
 
-use bibx_parser::{Bib, Entry, Item};
+use bibx_parser::{Bib, Entry, Field, Item, ValuePart};
 
 /// Rewrite each entry and `@string` in `bib`.
 ///
@@ -28,11 +28,10 @@ pub fn format(src: &str, bib: &Bib<'_>, newline: &str) -> String {
 
 /// `@type{key}` or `@string{...}`, rebuilt over `entry`'s span.
 fn render_record(src: &str, entry: &Entry<'_>, newline: &str, out: &mut String) {
-    let Some((open_at, open)) = open_delimiter(src, entry) else {
+    let Some((open_at, _)) = open_delimiter(src, entry) else {
         out.push_str(entry.span.text(src));
         return;
     };
-    let close = if open == b'{' { b'}' } else { b')' };
     let closer = entry.span.end - 1;
 
     let mut leading = comments_in(src, entry.kind.span.end, open_at);
@@ -60,10 +59,10 @@ fn render_record(src: &str, entry: &Entry<'_>, newline: &str, out: &mut String) 
 
     out.push('@');
     out.push_str(entry.kind.value);
-    out.push(char::from(open));
+    out.push('{');
     if entry.fields.is_empty() && !has_comments {
         out.push_str(entry.key.value);
-        out.push(char::from(close));
+        out.push('}');
         return;
     }
 
@@ -81,7 +80,7 @@ fn render_record(src: &str, entry: &Entry<'_>, newline: &str, out: &mut String) 
         out.push_str("  ");
         out.push_str(field.name.value);
         out.push_str(" = ");
-        out.push_str(field.raw(src));
+        push_value(field, out);
         if i + 1 != entry.fields.len() {
             out.push(',');
         }
@@ -91,7 +90,44 @@ fn render_record(src: &str, entry: &Entry<'_>, newline: &str, out: &mut String) 
         }
     }
     push_comments(&trailing, newline, out);
-    out.push(char::from(close));
+    out.push('}');
+}
+
+/// Text in quotes, numbers and abbreviations bare, pieces joined by ` # `.
+fn push_value(field: &Field<'_>, out: &mut String) {
+    for (i, part) in field.value.iter().enumerate() {
+        if i > 0 {
+            out.push_str(" # ");
+        }
+        match part.value {
+            ValuePart::Number(text) | ValuePart::Macro(text) => out.push_str(text),
+            ValuePart::Braced(text) | ValuePart::Quoted(text) => {
+                out.push('"');
+                push_quoted(text, out);
+                out.push('"');
+            }
+        }
+    }
+}
+
+/// `text` inside quotes. A `"` at brace depth zero is written `{"}` so it does not
+/// end the quoted value.
+fn push_quoted(text: &str, out: &mut String) {
+    let mut depth = 0i32;
+    for c in text.chars() {
+        match c {
+            '{' => {
+                depth += 1;
+                out.push(c);
+            }
+            '}' => {
+                depth = depth.saturating_sub(1);
+                out.push(c);
+            }
+            '"' if depth == 0 => out.push_str("{\"}"),
+            _ => out.push(c),
+        }
+    }
 }
 
 /// The `{` or `(` after the entry type. `%` lines in between are not delimiters.
@@ -162,7 +198,7 @@ mod tests {
         let expected = "\
 @Article{Key,
   year = 1999,
-  Title = {T}
+  Title = \"T\"
 }
 ";
         assert_fmt(src, "\n", expected);
@@ -188,12 +224,12 @@ mod tests {
     }
 
     #[test]
-    fn concatenation_is_copied_with_its_spacing() {
+    fn concatenation_uses_quotes_and_a_spaced_hash() {
         let src = "@article{k, title = {A} # \"B\", note = {C}#{D}}\n";
         let expected = "\
 @article{k,
-  title = {A} # \"B\",
-  note = {C}#{D}
+  title = \"A\" # \"B\",
+  note = \"C\" # \"D\"
 }
 ";
         assert_fmt(src, "\n", expected);
@@ -204,9 +240,9 @@ mod tests {
         let src = "@article{k, title = {A {B}\n  % stays in the value\nC}}\n";
         let expected = "\
 @article{k,
-  title = {A {B}
+  title = \"A {B}
   % stays in the value
-C}
+C\"
 }
 ";
         assert_fmt(src, "\n", expected);
@@ -219,7 +255,7 @@ C}
         let expected = "\
 @article{k,
   % before equals
-  title = {A},
+  title = \"A\",
   % before value
   year = 1999
 }
@@ -234,7 +270,7 @@ C}
 @article{key,
   % before
   % after key
-  title = {A},
+  title = \"A\",
   % between
   year = 1999
   % after
@@ -244,20 +280,27 @@ C}
     }
 
     #[test]
-    fn parenthesis_entries_keep_their_delimiters() {
+    fn parenthesis_entries_become_braces() {
         let src = "@article(key, title = {A})\n";
         let expected = "\
-@article(key,
-  title = {A}
-)
+@article{key,
+  title = \"A\"
+}
 ";
+        assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn a_quote_in_a_value_is_braced_inside_the_quotes() {
+        let src = "@article{k, title = {say \"hi\"}}\n";
+        let expected = "@article{k,\n  title = \"say {\"}hi{\"}\"\n}\n";
         assert_fmt(src, "\n", expected);
     }
 
     #[test]
     fn inserted_newlines_use_crlf() {
         let src = "@article{key, title = {A}}\r\n";
-        let expected = "@article{key,\r\n  title = {A}\r\n}\r\n";
+        let expected = "@article{key,\r\n  title = \"A\"\r\n}\r\n";
         assert_fmt(src, "\r\n", expected);
     }
 
@@ -271,7 +314,7 @@ C}
 
 @article{K,
   year = 1999,
-  title = {T}
+  title = \"T\"
 }
 ";
         assert_fmt(src, "\n", expected);
@@ -285,7 +328,7 @@ C}
   title {no}
 }
 @book{ok,
-  title = {T}
+  title = \"T\"
 }
 ";
         assert_fmt(src, "\n", expected);

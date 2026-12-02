@@ -71,9 +71,10 @@ pub enum Command {
     Check(FileArgs),
     /// Rewrite each entry and `@string` to one field per line.
     ///
-    /// Values, field order, spelling and `{` or `(` stay as they are. Comments,
-    /// preambles and the rest of the file are copied. A syntax error leaves the
-    /// file untouched. `--check` writes nothing and exits 1 if the file would change.
+    /// Field order and spelling stay as they are. Entries use `{`, and text values
+    /// use quotes. Comments, preambles and the rest of the file are copied. A syntax
+    /// error leaves the file untouched. `--check` writes nothing and exits 1 if the
+    /// file would change.
     Fmt(FmtArgs),
     /// Write a submitted arXiv bibliography to stdout.
     Pull(PullArgs),
