@@ -1,5 +1,5 @@
 use crate::bibfile::{BibFile, LineEnding};
-use crate::ops::check::{Diagnostic, DiagnosticKind, check};
+use crate::ops::check::{Diagnostic, DiagnosticKind, check_parsed};
 
 /// The result of `fmt`: the whole file with entries and `@string` blocks rebuilt.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11,7 +11,8 @@ pub struct FmtPlan {
 /// caller leaves the file as it is; `Err` holds the syntax diagnostics only. Duplicate keys
 /// still format.
 pub fn fmt(file: &BibFile) -> Result<FmtPlan, Vec<Diagnostic<'_>>> {
-    let syntax: Vec<_> = check(file)
+    let bib = file.parse();
+    let syntax: Vec<_> = check_parsed(file, &bib)
         .into_iter()
         .filter(|diagnostic| matches!(diagnostic.kind, DiagnosticKind::Syntax(_)))
         .collect();
@@ -19,7 +20,7 @@ pub fn fmt(file: &BibFile) -> Result<FmtPlan, Vec<Diagnostic<'_>>> {
         return Err(syntax);
     }
     Ok(FmtPlan {
-        new_src: bibx_fmt::format(&file.src, &file.parse(), newline(file.line_ending)),
+        new_src: bibx_fmt::format(&file.src, &bib, newline(file.line_ending)),
     })
 }
 

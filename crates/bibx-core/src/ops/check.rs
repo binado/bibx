@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-use bibx_parser::Item;
+use bibx_parser::{Bib, Item};
 
 use crate::BibFile;
 use crate::identifier::{Identifier, normalize_doi, normalize_eprint};
@@ -43,6 +43,11 @@ pub enum DiagnosticKind<'s> {
 /// Report recovered syntax errors and repeated citation keys (case-insensitive), eprints and DOIs
 /// in source order.
 pub fn check(file: &BibFile) -> Vec<Diagnostic<'_>> {
+    check_parsed(file, &file.parse())
+}
+
+/// [`check`] over `bib`, which must be `file.parse()`.
+pub(crate) fn check_parsed<'s>(file: &'s BibFile, bib: &Bib<'s>) -> Vec<Diagnostic<'s>> {
     let line_starts: Vec<_> = std::iter::once(0)
         .chain(file.src.match_indices('\n').map(|(offset, _)| offset + 1))
         .collect();
@@ -58,11 +63,11 @@ pub fn check(file: &BibFile) -> Vec<Diagnostic<'_>> {
     let mut diagnostics = Vec::new();
     let mut keys: HashMap<String, (&str, usize)> = HashMap::new();
     let mut papers: HashMap<Identifier, (&str, usize)> = HashMap::new();
-    for item in file.parse().items {
+    for item in &bib.items {
         match item {
             Item::Error { error, .. } => diagnostics.push(Diagnostic {
                 location: location(error.offset),
-                kind: DiagnosticKind::Syntax(error.message),
+                kind: DiagnosticKind::Syntax(error.message.clone()),
             }),
             Item::Entry(entry) if !entry.key.value.is_empty() => {
                 let key = entry.key.value;

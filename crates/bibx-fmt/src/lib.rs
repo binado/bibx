@@ -26,7 +26,7 @@ impl Newline {
 
 /// Rewrite each entry and `@string` in `bib`.
 ///
-/// `newline` is used only for newlines this function inserts. Newlines inside a copied value
+/// `bib` must be `bibx_parser::parse(src)`. `newline` is used only for newlines this function inserts. Newlines inside a copied value
 /// or a copied item stay as they are.
 pub fn format(src: &str, bib: &Bib<'_>, newline: Newline) -> String {
     let newline = newline.as_str();
@@ -50,6 +50,7 @@ fn render_record(src: &str, entry: &Entry<'_>, keyed: bool, newline: &str, out: 
         return;
     };
     let closer = entry.span.end - 1;
+    debug_assert!(matches!(src.as_bytes()[closer], b'}' | b')'));
 
     let mut leading = comments_in(src, entry.kind.span.end, open_at);
     if entry.key.value.is_empty() {
@@ -147,6 +148,7 @@ fn push_quoted(text: &str, out: &mut String) {
                 out.push(c);
             }
             '}' => {
+                debug_assert!(depth > 0, "unbalanced `}}` in a value");
                 depth = depth.saturating_sub(1);
                 out.push(c);
             }
@@ -178,9 +180,13 @@ fn open_delimiter(src: &str, entry: &Entry<'_>) -> Option<(usize, u8)> {
 
 /// `%` comments in `start..end`, each running to the end of its line or of the range.
 fn comments_in(src: &str, start: usize, end: usize) -> Vec<&str> {
-    if src.get(start..end).is_none() {
+    let Some(_) = src.get(start..end) else {
+        debug_assert!(
+            false,
+            "comment range {start}..{end} is not a slice of the source"
+        );
         return Vec::new();
-    }
+    };
     let bytes = src.as_bytes();
     let mut i = start;
     let mut comments = Vec::new();
@@ -323,6 +329,33 @@ C\"
 }
 ";
         assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn a_percent_inside_a_value_is_not_a_comment() {
+        assert_fmt(
+            "@article{k, a = {50% off}, b = \"10%\"}\n",
+            "\n",
+            "@article{k,\n  a = \"50% off\",\n  b = \"10%\"\n}\n",
+        );
+    }
+
+    #[test]
+    fn a_comment_only_entry_keeps_its_comment() {
+        assert_fmt(
+            "@article{k, % only\n}\n",
+            "\n",
+            "@article{k,\n  % only\n}\n",
+        );
+    }
+
+    #[test]
+    fn text_after_the_closer_and_a_missing_final_newline_stay() {
+        assert_fmt(
+            "@book{k, t = {A}}  trailing",
+            "\n",
+            "@book{k,\n  t = \"A\"\n}  trailing",
+        );
     }
 
     #[test]
