@@ -1,0 +1,15 @@
+[package]
+name = "bibx-fmt"
+description = "Rebuild BibTeX entries and @string blocks from parser spans"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bibtex", "bibliography", "formatter"]
+categories = ["text-processing"]
+include = ["src/**", "README.md", "LICENSE"]
+
+[dependencies]
+bibx-parser.workspace = true

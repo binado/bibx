@@ -1,0 +1,37 @@
+use std::process::ExitCode;
+
+use bibx_core::ops::fmt::fmt;
+use bibx_core::write::atomic_write_if_unchanged;
+use clap::Args;
+
+use super::check::report;
+use super::{FileArgs, load_quiet};
+
+/// Rewrite each entry and `@string` to one field per line.
+#[derive(Debug, Args)]
+pub struct FmtArgs {
+    /// Exit 1 if the file would change, and write nothing.
+    #[arg(long)]
+    check: bool,
+
+    #[command(flatten)]
+    file: FileArgs,
+}
+
+pub(crate) fn run(args: FmtArgs) -> anyhow::Result<ExitCode> {
+    let file = load_quiet(&args.file.target()?)?;
+    let plan = match fmt(&file) {
+        Ok(plan) => plan,
+        Err(diagnostics) => return Ok(report(&file.path, &diagnostics)),
+    };
+    if plan.new_src == file.src {
+        return Ok(ExitCode::SUCCESS);
+    }
+    if args.check {
+        eprintln!("{} would be reformatted", file.path.display());
+        return Ok(ExitCode::from(1));
+    }
+    atomic_write_if_unchanged(&file.path, &file.src, plan.new_src.as_bytes())?;
+    eprintln!("formatted {}", file.path.display());
+    Ok(ExitCode::SUCCESS)
+}

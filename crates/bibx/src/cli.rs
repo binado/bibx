@@ -4,6 +4,7 @@ use clap::{Parser, Subcommand};
 
 use crate::commands::FileArgs;
 use crate::commands::add::AddArgs;
+use crate::commands::fmt::FmtArgs;
 use crate::commands::list::ListArgs;
 use crate::commands::pull::PullArgs;
 use crate::commands::remove::RemoveArgs;
@@ -68,6 +69,12 @@ pub enum Command {
     /// without editing the file. Exits with code 0 for a clean file, 3 for duplicates alone,
     /// 1 for syntax or file errors, and 2 for invalid usage.
     Check(FileArgs),
+    /// Rewrite each entry and `@string` to one field per line.
+    ///
+    /// Values, field order, spelling and `{` or `(` stay as they are. Comments,
+    /// preambles and the rest of the file are copied. A syntax error leaves the
+    /// file untouched. `--check` writes nothing and exits 1 if the file would change.
+    Fmt(FmtArgs),
     /// Write a submitted arXiv bibliography to stdout.
     Pull(PullArgs),
 }

@@ -22,6 +22,8 @@ bibx list --sort year                   # table; --format json for scripts
 bibx show Maldacena:1997re              # original entry text, through its closing delimiter
 bibx remove Maldacena:1997re            # also eprint:<id>, doi:<doi> and URLs
 bibx check -f refs.bib                  # report syntax errors and duplicate keys (case-insensitive), eprints and DOIs
+bibx fmt -f refs.bib                    # one field per line; values, order and comments stay
+bibx fmt --check                        # exit 1 if formatting would change the file
 bibx pull arxiv:2501.01234v2 -o references.bib   # use --force to overwrite
 bibx pull arxiv:2501.01234v2 --path tex/refs.bib -o references.bib
 bibx pull arxiv:2501.01234v2 | less
@@ -34,6 +36,7 @@ For commands that work with a local bibliography, set the bib file with `-f/--fi
 ## Features
 
 - Edits are byte-range splices: the rest of the file stays byte for byte, and line endings (LF or CRLF) are kept
+- `fmt` rebuilds each entry and `@string` (one field per line) and copies every other byte
 - Identifiers of the form `<kind>:<value>` (key, eprint, doi, inspire), with `arxiv:` as an alias for `eprint:`
 - `add`, `show` and `remove` accept an arXiv abstract or PDF URL or an INSPIRE literature record URL, with or without a `url:` prefix; `add` also accepts a bare arXiv id
 - `pull` writes the original bibliography bytes to stdout, or atomically to `-o <PATH>` after a successful pull, and caches explicitly versioned source bundles in the platform user cache
@@ -45,7 +48,7 @@ For commands that work with a local bibliography, set the bib file with `-f/--fi
 
 - To edit a bibliography reached through a symbolic link, select the target file directly
 - `add` fetches individual entries from INSPIRE
-- ADS and `fmt` are not implemented yet; see the [GitHub issues](https://github.com/binado/bibx/issues)
+- ADS is not implemented yet; see the [GitHub issues](https://github.com/binado/bibx/issues)
 - `list` decodes LaTeX where it can, for the table and for `--sort`; JSON values stay raw (see `bibx list --help`)
 
 ## Development

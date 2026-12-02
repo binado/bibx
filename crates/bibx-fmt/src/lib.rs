@@ -1,0 +1,274 @@
+//! Rebuild BibTeX entries and `@string` blocks from parser spans.
+//!
+//! [`Comment`](bibx_parser::Item::Comment), [`Preamble`](bibx_parser::Item::Preamble), and
+//! [`Error`](bibx_parser::Item::Error) items are copied byte for byte. Field order, names,
+//! keys, entry types, and the `{` or `(` delimiter stay as spelled. Each value is copied
+//! with [`Field::raw`](bibx_parser::Field::raw), delimiters and `#` included. Nothing here
+//! folds case, sorts, expands macros, or decodes LaTeX.
+
+use bibx_parser::{Bib, Entry, Item};
+
+/// Rewrite each entry and `@string` in `bib`.
+///
+/// `newline` is the file's line ending, `"\n"` or `"\r\n"`. It is used only for newlines
+/// this function inserts. Newlines inside a copied value or a copied item stay as they are.
+pub fn format(src: &str, bib: &Bib<'_>, newline: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    for item in &bib.items {
+        match item {
+            Item::Entry(entry) | Item::String(entry) => {
+                render_record(src, entry, newline, &mut out)
+            }
+            Item::Preamble(span) | Item::Comment(span) => out.push_str(span.text(src)),
+            Item::Error { span, .. } => out.push_str(span.text(src)),
+        }
+    }
+    out
+}
+
+/// `@type{key}` or `@string{...}`, rebuilt over `entry`'s span.
+fn render_record(src: &str, entry: &Entry<'_>, newline: &str, out: &mut String) {
+    let Some((open_at, open)) = open_delimiter(src, entry) else {
+        out.push_str(entry.span.text(src));
+        return;
+    };
+    let close = if open == b'{' { b'}' } else { b')' };
+    let closer = entry.span.end - 1;
+
+    let mut leading = comments_in(src, entry.kind.span.end, open_at);
+    if entry.key.value.is_empty() {
+        let until = entry.fields.first().map(|f| f.span.start).unwrap_or(closer);
+        leading.extend(comments_in(src, open_at + 1, until));
+    } else {
+        leading.extend(comments_in(src, open_at + 1, entry.key.span.start));
+        let until = entry.fields.first().map(|f| f.span.start).unwrap_or(closer);
+        leading.extend(comments_in(src, entry.key.span.end, until));
+    }
+    let between: Vec<Vec<&str>> = entry
+        .fields
+        .windows(2)
+        .map(|pair| comments_in(src, pair[0].span.end, pair[1].span.start))
+        .collect();
+    let trailing = entry
+        .fields
+        .last()
+        .map(|field| comments_in(src, field.span.end, closer))
+        .unwrap_or_default();
+    let has_comments = !leading.is_empty()
+        || between.iter().any(|comments| !comments.is_empty())
+        || !trailing.is_empty();
+
+    out.push('@');
+    out.push_str(entry.kind.value);
+    out.push(char::from(open));
+    if entry.fields.is_empty() && !has_comments {
+        out.push_str(entry.key.value);
+        out.push(char::from(close));
+        return;
+    }
+
+    if !entry.key.value.is_empty() {
+        out.push_str(entry.key.value);
+        out.push(',');
+    }
+    out.push_str(newline);
+    push_comments(&leading, newline, out);
+    for (i, field) in entry.fields.iter().enumerate() {
+        out.push_str("  ");
+        out.push_str(field.name.value);
+        out.push_str(" = ");
+        out.push_str(field.raw(src));
+        if i + 1 != entry.fields.len() {
+            out.push(',');
+        }
+        out.push_str(newline);
+        if let Some(comments) = between.get(i) {
+            push_comments(comments, newline, out);
+        }
+    }
+    push_comments(&trailing, newline, out);
+    out.push(char::from(close));
+}
+
+/// The `{` or `(` after the entry type. `%` lines in between are not delimiters.
+fn open_delimiter(src: &str, entry: &Entry<'_>) -> Option<(usize, u8)> {
+    let bytes = src.as_bytes();
+    let end = entry.span.end.min(bytes.len());
+    let mut i = entry.kind.span.end;
+    while i < end {
+        match bytes[i] {
+            b'{' | b'(' => return Some((i, bytes[i])),
+            b'%' => {
+                i += 1;
+                while i < end && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// `%` comments in `start..end`, each from `%` through the end of its source line.
+fn comments_in(src: &str, start: usize, end: usize) -> Vec<&str> {
+    if src.get(start..end).is_none() {
+        return Vec::new();
+    }
+    let bytes = src.as_bytes();
+    let mut i = start;
+    let mut comments = Vec::new();
+    while i < end {
+        if bytes[i] == b'%' {
+            let mut j = i + 1;
+            while j < end && bytes[j] != b'\n' && bytes[j] != b'\r' {
+                j += 1;
+            }
+            comments.push(&src[i..j]);
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    comments
+}
+
+fn push_comments(comments: &[&str], newline: &str, out: &mut String) {
+    for comment in comments {
+        out.push_str("  ");
+        out.push_str(comment);
+        out.push_str(newline);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_fmt(src: &str, newline: &str, expected: &str) {
+        let once = format(src, &bibx_parser::parse(src), newline);
+        assert_eq!(once, expected);
+        let twice = format(&once, &bibx_parser::parse(&once), newline);
+        assert_eq!(twice, once);
+    }
+
+    #[test]
+    fn one_field_per_line_keeps_order_and_spelling() {
+        let src = "@Article{Key, year = 1999, Title = {T}}\n";
+        let expected = "\
+@Article{Key,
+  year = 1999,
+  Title = {T}
+}
+";
+        assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn empty_entry_stays_one_line_and_drops_a_stray_comma() {
+        assert_fmt("@book{key}\n", "\n", "@book{key}\n");
+        assert_fmt("@book{key,}\n", "\n", "@book{key}\n");
+        assert_fmt("@string{}\n", "\n", "@string{}\n");
+    }
+
+    #[test]
+    fn string_definitions_are_one_per_line() {
+        let src = "@string{jan = jan, feb = feb}\n";
+        let expected = "\
+@string{
+  jan = jan,
+  feb = feb
+}
+";
+        assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn concatenation_is_copied_with_its_spacing() {
+        let src = "@article{k, title = {A} # \"B\", note = {C}#{D}}\n";
+        let expected = "\
+@article{k,
+  title = {A} # \"B\",
+  note = {C}#{D}
+}
+";
+        assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn nested_braces_and_newlines_inside_a_value_are_copied() {
+        let src = "@article{k, title = {A {B}\n  % stays in the value\nC}}\n";
+        let expected = "\
+@article{k,
+  title = {A {B}
+  % stays in the value
+C}
+}
+";
+        assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn comments_in_gaps_become_indented_lines() {
+        let src = "@article % before\n{key, % after key\n  title = {A}, % between\n  year = 1999 % after\n}\n";
+        let expected = "\
+@article{key,
+  % before
+  % after key
+  title = {A},
+  % between
+  year = 1999
+  % after
+}
+";
+        assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn parenthesis_entries_keep_their_delimiters() {
+        let src = "@article(key, title = {A})\n";
+        let expected = "\
+@article(key,
+  title = {A}
+)
+";
+        assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn inserted_newlines_use_crlf() {
+        let src = "@article{key, title = {A}}\r\n";
+        let expected = "@article{key,\r\n  title = {A}\r\n}\r\n";
+        assert_fmt(src, "\r\n", expected);
+    }
+
+    #[test]
+    fn preamble_comment_and_surrounding_text_are_copied() {
+        let src = "%  keep me\n@comment{ hi }\n@preamble{ \"odd  spacing\" }\n\n@article{K, year = 1999, title = {T}}\n";
+        let expected = "\
+%  keep me
+@comment{ hi }
+@preamble{ \"odd  spacing\" }
+
+@article{K,
+  year = 1999,
+  title = {T}
+}
+";
+        assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn a_malformed_entry_is_copied_and_the_next_one_is_rebuilt() {
+        let src = "@article{bad,\n  title {no}\n}\n@book{ok, title = {T}}\n";
+        let expected = "\
+@article{bad,
+  title {no}
+}
+@book{ok,
+  title = {T}
+}
+";
+        assert_fmt(src, "\n", expected);
+    }
+}
