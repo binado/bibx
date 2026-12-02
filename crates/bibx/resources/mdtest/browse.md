@@ -20,6 +20,7 @@ Commands:
   list    List the entries of the bib file
   show    Print one entry as stored in the bib file
   check   Check the bib file for syntax errors and duplicate citation keys, eprints and DOIs
+  fmt     Rewrite each entry and `@string` to one field per line
   pull    Write a submitted arXiv bibliography to stdout
   help    Print this message or the help of the given subcommand(s)
 
