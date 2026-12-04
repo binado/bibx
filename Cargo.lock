@@ -169,6 +169,7 @@ name = "bibx-core"
 version = "0.1.0"
 dependencies = [
  "biblatex",
+ "bibx-fmt",
  "bibx-parser",
  "directories",
  "flate2",
@@ -179,6 +180,13 @@ dependencies = [
  "thiserror",
  "ureq",
  "url",
+]
+
+[[package]]
+name = "bibx-fmt"
+version = "0.1.0"
+dependencies = [
+ "bibx-parser",
 ]
 
 [[package]]

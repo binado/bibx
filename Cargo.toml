@@ -31,6 +31,7 @@ url = "2"
 
 # Version is required so cargo publish can rewrite path deps for crates.io.
 bibx-parser = { path = "crates/bibx-parser", version = "0.1.0" }
+bibx-fmt = { path = "crates/bibx-fmt", version = "0.1.0" }
 bibx-core = { path = "crates/bibx-core", version = "0.1.0" }
 bibx-tui = { path = "crates/bibx-tui", version = "0.1.0" }
 

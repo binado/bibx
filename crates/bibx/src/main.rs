@@ -17,6 +17,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Some(Command::List(args)) => commands::list::run(args),
         Some(Command::Show(args)) => commands::show::run(args),
         Some(Command::Check(args)) => return commands::check::run(args),
+        Some(Command::Fmt(args)) => return commands::fmt::run(args),
         Some(Command::Pull(args)) => commands::pull::run(args),
     }?;
     Ok(ExitCode::SUCCESS)

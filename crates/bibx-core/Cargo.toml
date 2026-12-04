@@ -20,6 +20,7 @@ testing = []
 
 [dependencies]
 biblatex.workspace = true
+bibx-fmt.workspace = true
 bibx-parser.workspace = true
 directories = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
