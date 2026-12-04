@@ -52,7 +52,8 @@ fn render_record(src: &str, entry: &Entry<'_>, keyed: bool, newline: &str, out: 
     let closer = entry.span.end - 1;
     debug_assert!(matches!(src.as_bytes()[closer], b'}' | b')'));
 
-    let mut leading = comments_in(src, entry.kind.span.end, open_at);
+    let mut leading = comments_in(src, entry.span.start + 1, entry.kind.span.start);
+    leading.extend(comments_in(src, entry.kind.span.end, open_at));
     if entry.key.value.is_empty() {
         let until = entry.fields.first().map(|f| f.span.start).unwrap_or(closer);
         leading.extend(comments_in(src, open_at + 1, until));
@@ -314,6 +315,15 @@ C\"
 }
 ";
         assert_fmt(src, "\n", expected);
+    }
+
+    #[test]
+    fn a_comment_between_at_and_kind_stays() {
+        assert_fmt(
+            "@%note\narticle{k, title = {A}}\n",
+            "\n",
+            "@article{k,\n  %note\n  title = \"A\"\n}\n",
+        );
     }
 
     #[test]
