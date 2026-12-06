@@ -28,7 +28,7 @@ cargo test --workspace --all-features -- --ignored   # live INSPIRE and arXiv te
 - `crates/bibx-core/`: Model, identifiers, file discovery, providers, operations. No `clap`.
 - `crates/bibx-tui/`: The interactive browser launched by `bibx` without a subcommand. No `clap`.
 - `crates/bibx/`: The bibx CLI. Thin.
-- `crates/rxv-core/`: arXiv identifiers, the metadata API client, downloads. No `clap`.
+- `crates/rxv-core/`: arXiv identifiers, the metadata API client, downloads; shared by rxv and `bibx pull`. No `clap`.
 - `crates/rxv-tui/`: The interactive arXiv browser behind plain `rxv` and `-i` (the `tui` feature of `rxv`).
 - `crates/rxv/`: The rxv CLI, local server and MCP. Thin.
 - `crates/zotero-client/`: Zotero Desktop local API requests, types and errors.

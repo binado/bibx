@@ -30,7 +30,6 @@ serde_json = { version = "1", features = ["preserve_order"] }
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"
-ureq = { version = "3", default-features = false, features = ["rustls"] }
 url = "2"
 
 # Version is required so cargo publish can rewrite path deps for crates.io.

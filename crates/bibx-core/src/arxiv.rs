@@ -3,56 +3,26 @@
 mod archive;
 
 use std::fs::{self, File};
-use std::io::{self, Seek};
+use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
-use std::time::Duration;
 
 use directories::ProjectDirs;
+use rxv_core::Artifact;
 use tempfile::NamedTempFile;
 
-use crate::identifier::{Kind, is_arxiv_id, url_identifier};
+pub use rxv_core::ArxivId;
 
-const BASE_URL: &str = "https://arxiv.org";
 const DOWNLOAD_LIMIT: u64 = 100 * 1024 * 1024;
 
 type Result<T> = std::result::Result<T, PullError>;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArxivId(String);
-
-impl ArxivId {
-    fn versioned(&self) -> bool {
-        self.0
-            .rsplit('/')
-            .next()
-            .is_some_and(|number| number.contains('v'))
-    }
-}
-
-impl FromStr for ArxivId {
-    type Err = PullError;
-
-    fn from_str(input: &str) -> Result<Self> {
-        let value = if let Some(url) = input.strip_prefix("url:") {
-            match url_identifier(url) {
-                Some((Kind::Eprint, id)) => id,
-                _ => return Err(PullError::InvalidId),
-            }
-        } else if let Some((kind, id)) = input.split_once(':') {
-            if kind.eq_ignore_ascii_case("arxiv") || kind == "eprint" {
-                id
-            } else {
-                return Err(PullError::InvalidId);
-            }
-        } else {
-            input
-        };
-        if !is_arxiv_id(value) {
-            return Err(PullError::InvalidId);
-        }
-        Ok(Self(value.to_owned()))
-    }
+/// Parse a bare or `arxiv:` id, an `eprint:` id, or an arxiv.org URL (optionally after `url:`).
+pub fn parse_id(input: &str) -> Result<ArxivId> {
+    input
+        .strip_prefix("eprint:")
+        .unwrap_or(input)
+        .parse()
+        .map_err(|_| PullError::InvalidId)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -89,8 +59,7 @@ pub enum PullError {
 }
 
 pub struct Arxiv {
-    agent: ureq::Agent,
-    base_url: String,
+    client: rxv_core::Arxiv,
     cache: Option<PathBuf>,
 }
 
@@ -98,27 +67,16 @@ impl Arxiv {
     pub fn new() -> Self {
         #[cfg(feature = "testing")]
         if let Ok(url) = std::env::var("BIBX_ARXIV_TEST_URL") {
-            let cache = std::env::var_os("BIBX_ARXIV_TEST_CACHE").map(PathBuf::from);
-            return Self::with_config(&url, cache);
+            return Self {
+                client: rxv_core::Arxiv::with_base_url(&url),
+                cache: std::env::var_os("BIBX_ARXIV_TEST_CACHE").map(PathBuf::from),
+            };
         }
 
-        let cache = ProjectDirs::from("", "", "bibx")
-            .map(|dirs| dirs.cache_dir().join("arxiv").join("source"));
-        Self::with_config(BASE_URL, cache)
-    }
-
-    fn with_config(base_url: &str, cache: Option<PathBuf>) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(30)))
-            .user_agent(concat!("bibx/", env!("CARGO_PKG_VERSION")))
-            .https_only(base_url.starts_with("https://"))
-            .http_status_as_error(false)
-            .build()
-            .into();
         Self {
-            agent,
-            base_url: base_url.trim_end_matches('/').into(),
-            cache,
+            client: rxv_core::Arxiv::new(),
+            cache: ProjectDirs::from("", "", "bibx")
+                .map(|dirs| dirs.cache_dir().join("arxiv").join("source")),
         }
     }
 
@@ -151,31 +109,20 @@ impl Arxiv {
     }
 
     fn cache_path(&self, id: &ArxivId) -> Option<PathBuf> {
-        if !id.versioned() {
-            return None;
-        }
-        self.cache
-            .as_ref()
-            .map(|dir| dir.join(format!("{}.gz", id.0)))
+        id.version()?;
+        self.cache.as_ref().map(|dir| dir.join(format!("{id}.gz")))
     }
 
     fn download(&self, id: &ArxivId, cache_dir: Option<&Path>) -> Result<NamedTempFile> {
-        let mut response = self
-            .agent
-            .get(format!("{}/src/{}", self.base_url, id.0))
-            .header("Accept-Encoding", "identity")
-            .call()
-            .map_err(|err| PullError::Download(err.into()))?;
-        match response.status().as_u16() {
-            200 => {}
-            404 | 410 => return Err(PullError::NoSource(id.0.clone())),
-            status => return Err(PullError::Http(status)),
-        }
-        if response
-            .body()
-            .content_length()
-            .is_some_and(|len| len > DOWNLOAD_LIMIT)
-        {
+        let (length, body) = self
+            .client
+            .fetch(id, Artifact::Source)
+            .map_err(|err| match err {
+                rxv_core::Error::NoSource(_) => PullError::NoSource(id.to_string()),
+                rxv_core::Error::Http(status) => PullError::Http(status),
+                err => PullError::Download(err.into()),
+            })?;
+        if length.is_some_and(|len| len > DOWNLOAD_LIMIT) {
             return Err(download_limit());
         }
 
@@ -187,22 +134,11 @@ impl Arxiv {
             Some(file) => file,
             None => NamedTempFile::new().map_err(PullError::TempFile)?,
         };
-        let mut body = response
-            .body_mut()
-            .with_config()
-            .limit(DOWNLOAD_LIMIT)
-            .reader();
-        io::copy(&mut body, &mut file).map_err(|err| {
-            if matches!(
-                err.get_ref()
-                    .and_then(|err| err.downcast_ref::<ureq::Error>()),
-                Some(ureq::Error::BodyExceedsLimit(_))
-            ) {
-                download_limit()
-            } else {
-                PullError::Download(err.into())
-            }
-        })?;
+        let copied = io::copy(&mut body.take(DOWNLOAD_LIMIT + 1), &mut file)
+            .map_err(|err| PullError::Download(err.into()))?;
+        if copied > DOWNLOAD_LIMIT {
+            return Err(download_limit());
+        }
         Ok(file)
     }
 }
@@ -215,4 +151,37 @@ impl Default for Arxiv {
 
 fn download_limit() -> PullError {
     PullError::Limit("compressed source", "100 MiB")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_id_accepts_bibx_and_rxv_spellings() {
+        for input in [
+            "hep-th/9711200v2",
+            "arxiv:hep-th/9711200v2",
+            "eprint:hep-th/9711200v2",
+            "url:https://arxiv.org/pdf/hep-th/9711200v2.pdf",
+            "https://arxiv.org/abs/hep-th/9711200v2",
+        ] {
+            assert_eq!(
+                parse_id(input).unwrap().as_str(),
+                "hep-th/9711200v2",
+                "{input}"
+            );
+        }
+        for input in [
+            "",
+            "doi:10.1/x",
+            "eprint:",
+            "url:https://example.org/abs/2005.12345",
+        ] {
+            assert!(
+                matches!(parse_id(input), Err(PullError::InvalidId)),
+                "{input}"
+            );
+        }
+    }
 }

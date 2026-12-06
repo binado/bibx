@@ -10,7 +10,6 @@ const DEFAULT_URL: &str = "https://inspirehep.net";
 
 pub struct Inspire {
     base_url: String,
-    agent: ureq::Agent,
 }
 
 impl Inspire {
@@ -33,14 +32,8 @@ impl Inspire {
     }
 
     fn build(base_url: impl Into<String>) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .user_agent(concat!("bibx/", env!("CARGO_PKG_VERSION")))
-            .http_status_as_error(false)
-            .build()
-            .into();
         Inspire {
             base_url: base_url.into().trim_end_matches('/').to_string(),
-            agent,
         }
     }
 
@@ -86,13 +79,11 @@ impl Inspire {
     }
 
     fn read(&self, target: &str, id: &Identifier, timeout: Duration) -> Result<String> {
-        let mut response = self
-            .agent
-            .get(format!("{}{target}", self.base_url))
-            .config()
-            .timeout_global(Some(timeout))
+        let response = reqwest::blocking::Client::builder()
+            .user_agent(concat!("bibx/", env!("CARGO_PKG_VERSION")))
+            .timeout(timeout)
             .build()
-            .call()
+            .and_then(|client| client.get(format!("{}{target}", self.base_url)).send())
             .map_err(|e| Error::Network(e.into()))?;
         let status = response.status().as_u16();
         match status {
@@ -105,10 +96,7 @@ impl Inspire {
                 )));
             }
         }
-        response
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| Error::Network(e.into()))
+        response.text().map_err(|e| Error::Network(e.into()))
     }
 }
 

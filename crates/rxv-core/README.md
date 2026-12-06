@@ -1,6 +1,6 @@
 # rxv-core
 
-The library behind the [`rxv`](https://crates.io/crates/rxv) CLI: arXiv identifiers, metadata, category announcements, BibTeX exports, and PDF and source downloads.
+The arXiv library behind the [`rxv`](https://crates.io/crates/rxv) CLI and `bibx pull`: arXiv identifiers, metadata, category announcements, BibTeX exports, and PDF and source downloads.
 
 Use `Arxiv` to talk directly to arXiv. Use `ArxivMetadataClient::discover()` to connect to a running local `rxv serve` using its per-user discovery file.
 

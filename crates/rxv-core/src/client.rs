@@ -193,7 +193,7 @@ impl Arxiv {
     }
 
     /// [`Self::download`] with the length arXiv announces for the body, if any.
-    pub(crate) fn fetch(
+    pub fn fetch(
         &self,
         id: &ArxivId,
         artifact: Artifact,
