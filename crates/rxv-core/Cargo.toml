@@ -1,0 +1,43 @@
+[package]
+name = "rxv-core"
+description = "arXiv identifiers, metadata and downloads behind the rxv CLI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["arxiv", "preprint", "cli"]
+categories = ["science"]
+include = ["src/**", "README.md", "LICENSE"]
+
+[features]
+# An in-process HTTP server and `RXV_ARXIV_TEST_URL` override for tests.
+testing = []
+
+[dependencies]
+atom_syndication.workspace = true
+dirs = "6"
+flate2.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+reqwest.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[[test]]
+name = "async_download"
+required-features = ["testing"]
+
+[[test]]
+name = "client"
+required-features = ["testing"]
+
+[[test]]
+name = "save"
+required-features = ["testing"]

@@ -1,0 +1,9 @@
+---
+source: crates/rxv-tui/src/view.rs
+expression: backend
+---
+"search cat:gr-qc · 3                 2601.00001v1                               "
+"▌ Black hole mergers          queued Black hole mergers                         "
+"▌ Ada Lovelace, Charles Babbage      Ada Lovelace, Charles Babbage              "
+"                                     arXiv:2601.00001v1 [gr-qc] 2026-01-20      "
+"Quit and cancel downloads? (y/N)                         ↓ 1 queued · 0 running "

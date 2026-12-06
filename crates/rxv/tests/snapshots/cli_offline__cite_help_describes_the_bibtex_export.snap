@@ -1,0 +1,17 @@
+---
+source: crates/rxv/tests/cli_offline.rs
+expression: "str::from_utf8(&result.get_output().stdout).unwrap()"
+---
+Print arXiv's BibTeX entry for a paper.
+
+The entry is printed as served by arXiv, including its citation key and whitespace.
+
+Usage: rxv cite <ID>
+
+Arguments:
+  <ID>
+          arXiv ID or URL, e.g. `2005.12345`, `hep-th/9711200v2` or `https://arxiv.org/abs/2005.12345`
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
