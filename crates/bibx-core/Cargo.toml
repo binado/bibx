@@ -13,10 +13,10 @@ include = ["src/**", "README.md", "LICENSE"]
 
 [features]
 default = ["arxiv", "inspire"]
-arxiv = ["dep:directories", "dep:flate2", "dep:tar", "dep:ureq"]
-inspire = ["dep:serde_json", "dep:ureq"]
+arxiv = ["dep:directories", "dep:flate2", "dep:rxv-core", "dep:tar"]
+inspire = ["dep:reqwest", "dep:serde_json"]
 # An in-process HTTP server for tests of crates that use providers.
-testing = []
+testing = ["rxv-core?/testing"]
 
 [dependencies]
 biblatex.workspace = true
@@ -25,11 +25,12 @@ bibx-parser.workspace = true
 directories = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
 indexmap.workspace = true
+reqwest = { workspace = true, optional = true }
+rxv-core = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tar = { workspace = true, optional = true }
 tempfile.workspace = true
 thiserror.workspace = true
-ureq = { workspace = true, optional = true }
 url.workspace = true
 
 [dev-dependencies]

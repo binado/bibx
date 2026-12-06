@@ -9,6 +9,14 @@ name = "bibx"
 # The libraries are what bibx ships; their commits belong in the CLI changelog.
 changelog_include = ["bibx-core", "bibx-parser", "bibx-tui"]
 
+[[package]]
+name = "rxv"
+changelog_include = ["rxv-core", "rxv-tui"]
+
+[[package]]
+name = "zotero-cli"
+changelog_include = ["zotero-client"]
+
 # Test-only harness; never versioned, tagged or published.
 [[package]]
 name = "bibx-mdtest"

@@ -2,7 +2,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use bibx_core::Error;
-use bibx_core::arxiv::{Arxiv, ArxivId};
+use bibx_core::arxiv::{Arxiv, ArxivId, parse_id};
 use bibx_core::write::{atomic_create, atomic_write};
 use clap::Args;
 
@@ -19,7 +19,7 @@ use super::write_stdout;
 )]
 pub struct PullArgs {
     /// arXiv ID, arxiv:<id>, eprint:<id>, or url:<arXiv abstract or PDF URL>.
-    #[arg(value_name = "ARXIV_ID")]
+    #[arg(value_name = "ARXIV_ID", value_parser = parse_id)]
     id: ArxivId,
 
     /// Select a .bib by its full archive-relative path, using / separators.

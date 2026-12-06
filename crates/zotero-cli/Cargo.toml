@@ -1,0 +1,28 @@
+[package]
+name = "zotero-cli"
+description = "Command-line interface for Zotero Desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+include = ["src/**/*.rs", "tests/**/*.rs", "tests/snapshots/*.snap", "README.md", "LICENSE"]
+
+[[bin]]
+name = "zocl"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+dotenvy = "0.15"
+serde = "1"
+serde_json = "1"
+zotero-client.workspace = true
+
+[dev-dependencies]
+insta = "1"
+md5 = "0.8"
+tempfile = "3"
+tiny_http = "0.12"
