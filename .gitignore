@@ -7,3 +7,4 @@
 !/crates/bibx/resources/mdtest/*.md
 !/crates/bibx-parser/tests/fixtures/**/*.md
 .DS_Store
+.env

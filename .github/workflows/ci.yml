@@ -22,8 +22,8 @@ jobs:
       - run: cargo clippy --workspace --all-features --all-targets -- -D warnings
       - run: cargo test --workspace --all-features
       - run: cargo build --workspace --all-features
-      # Enforce crate boundaries: the parser has no runtime deps, core stays free of clap
-      # and terminal UI crates, and the TUI stays clap-free.
+      # Enforce crate boundaries: the parser has no runtime deps, bibx-core stays free of clap
+      # and terminal UI crates, and libraries stay clap-free.
       - name: Dependency boundary
         run: |
           if [ "$(cargo tree -p bibx-parser --edges normal | wc -l)" -ne 1 ]; then
@@ -36,9 +36,18 @@ jobs:
             cargo tree -p bibx-core --edges normal
             exit 1
           fi
-          if cargo tree -p bibx-tui --edges normal | grep -q clap; then
-            echo "::error::bibx-tui must not depend on clap"
-            cargo tree -p bibx-tui --edges normal
+          for crate in bibx-tui rxv-core rxv-tui zotero-client; do
+            if cargo tree -p "$crate" --edges normal | grep -q clap; then
+              echo "::error::$crate must not depend on clap"
+              cargo tree -p "$crate" --edges normal
+              exit 1
+            fi
+          done
+      - name: Build rxv without the TUI
+        run: |
+          cargo build -p rxv --no-default-features
+          if cargo tree -p rxv --no-default-features --edges normal | grep -q ratatui; then
+            echo "::error::rxv without the tui feature must not depend on ratatui"
             exit 1
           fi
       # --lib avoids a target/doc collision between a lib and a bin with the same name.
@@ -55,4 +64,7 @@ jobs:
       - name: Create crate packages
         run: cargo package --workspace --locked --no-verify
       - name: Verify local CLI installation
-        run: cargo install --path crates/bibx --locked
+        run: |
+          cargo install --path crates/bibx --locked
+          cargo install --path crates/rxv --locked
+          cargo install --path crates/zotero-cli --locked

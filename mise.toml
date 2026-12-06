@@ -20,6 +20,15 @@ run = "cargo test --workspace --all-features"
 description = "Rewrite expected output in the CLI Markdown fixtures"
 run = "MDTEST_UPDATE=1 cargo test -p bibx --all-features --test mdtest"
 
+[tasks.snap]
+description = "Rewrite the CLI and TUI snapshots"
+env = { INSTA_UPDATE = "always" }
+run = [
+    "cargo test -p rxv --all-features --test cli_offline",
+    "cargo test -p rxv-tui",
+    "cargo test -p zotero-cli --test cli_offline",
+]
+
 [tasks.build]
 run = "cargo build --workspace --all-features"
 
@@ -27,7 +36,7 @@ run = "cargo build --workspace --all-features"
 run = "cargo check --workspace --all-targets --all-features"
 
 [tasks.doc]
-# --lib avoids a documentation output collision between bibx-core and bibx.
+# --lib avoids documentation output collisions between each CLI and its library.
 run = 'RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --lib --all-features'
 
 [tasks.ci]

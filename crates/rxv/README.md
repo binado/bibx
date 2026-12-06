@@ -18,6 +18,6 @@ rxv server stop                   # request graceful shutdown
 rxv serve                         # local JSON API and MCP over Streamable HTTP
 ```
 
-Run `rxv <command> --help` for options. See the [repository](https://github.com/binado/rxv) for details.
+Run `rxv <command> --help` for options. See the [repository](https://github.com/binado/bibx) for details.
 
 MSRV is Rust 1.88. Licensed under MIT.
