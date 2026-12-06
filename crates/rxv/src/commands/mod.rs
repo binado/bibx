@@ -1,4 +1,3 @@
-pub mod cite;
 pub mod feed;
 pub mod get;
 pub mod interactive;

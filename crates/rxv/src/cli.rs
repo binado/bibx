@@ -1,6 +1,5 @@
 use clap::{Parser, Subcommand};
 
-use crate::commands::cite::CiteArgs;
 use crate::commands::feed::FeedArgs;
 use crate::commands::get::GetArgs;
 use crate::commands::search::SearchArgs;
@@ -29,7 +28,6 @@ pub struct Cli {
 pub enum Command {
     Get(GetArgs),
     View(ViewArgs),
-    Cite(CiteArgs),
     Search(SearchArgs),
     Feed(FeedArgs),
     Serve(ServeArgs),

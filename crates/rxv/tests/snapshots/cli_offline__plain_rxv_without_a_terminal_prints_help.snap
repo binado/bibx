@@ -9,7 +9,6 @@ Usage: rxv [COMMAND]
 Commands:
   get     Download a paper's PDF or source
   view    Show titles, authors and abstracts in input order
-  cite    Print arXiv's BibTeX entry for a paper
   search  Search arXiv for papers
   feed    List the latest announcements in an arXiv category
   serve   Serve arXiv over authenticated local JSON and MCP endpoints

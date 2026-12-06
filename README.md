@@ -75,7 +75,6 @@ rxv view arXiv:2005.12345v2 --json      # stable metadata fields for scripts
 rxv view 1602.03837 1706.03762v2 --json  # array in input order
 rxv view arxiv.org/html/2005.12345v1    # any arxiv.org paper URL works as the ID
 rxv view 2005.12345 --web               # open the abstract page ($BROWSER, else the system default)
-rxv cite 1706.03762v2 >> references.bib # append arXiv's BibTeX entry
 rxv search 'cat:cs.LG AND ti:diffusion' # search by category and title
 rxv search 'ti:diffusion' --sort-by submitted --sort-order desc
 rxv feed cs.LG                         # latest category announcements
@@ -101,7 +100,7 @@ Press `:` to open the full-width command palette. Each row shows the command, it
 | `filter` | `/` | Filter titles (`Enter` keeps, `Esc` clears) |
 | `download-pdf` | `p` | Download the PDF into the current directory. Run again to show the path. |
 | `redownload-pdf` | `P` | Replace an existing file or retry a failed download |
-| `copy-id` / `copy-bibtex` | `y` / `b` | Copy the ID or BibTeX entry (OSC 52) |
+| `copy-id` / `copy-bibtex` | `y` / `b` | Copy the ID or BibTeX entry (OSC 52): INSPIRE's entry, or arXiv's when INSPIRE has no record |
 | `open-web` | `w` | Open the abstract page |
 | `quit` | `q` / `Ctrl-c` | Quit (asks first while downloads run) |
 
@@ -114,7 +113,7 @@ Press `:` to open the full-width command palette. Each row shows the command, it
 - `search` returns up to 50 matches by relevance by default. Set `--limit`, `--sort-by` or `--sort-order` to change the results. Output is an ID and title per row, tab-separated when piped. `--json` has the same fields as `view --json`. Queries use [arXiv query syntax](https://info.arxiv.org/help/api/user-manual.html#51-details-of-query-construction)
 - `feed` lists the latest category announcements in arXiv's order, with the versioned ID, title and kind
 - `view` fails without printing metadata if any ID is missing. `view --web` takes exactly one ID.
-- `cite` prints arXiv's BibTeX export as served. Update existing `\cite{arXiv:...}` references to use arXiv's citation keys.
+- To cite a paper, use `bibx add arxiv:<id>`: it appends INSPIRE's entry to your `.bib` file
 
 ### Local server
 

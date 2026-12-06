@@ -276,43 +276,6 @@ fn view_reports_a_missing_paper() {
 }
 
 #[test]
-fn cite_prints_arxiv_bibtex_verbatim() {
-    let bibtex = include_str!("../../rxv-core/tests/fixtures/attention.bib");
-    let server = MockServer::start(vec![(
-        "/bibtex/1706.03762v2".into(),
-        Reply::bytes(200, "text/plain; charset=utf-8", bibtex.into()),
-    )]);
-    let dir = tempfile::tempdir().unwrap();
-    for id in [
-        "1706.03762v2",
-        "arXiv:1706.03762v2",
-        "https://arxiv.org/pdf/1706.03762v2.pdf",
-    ] {
-        rxv(&server, dir.path())
-            .args(["cite", id])
-            .assert()
-            .success()
-            .stderr("")
-            .stdout(bibtex);
-    }
-}
-
-#[test]
-fn cite_reports_a_missing_paper() {
-    let server = MockServer::start(vec![(
-        "/bibtex/2005.99999".into(),
-        Reply::status(404, "missing"),
-    )]);
-    let dir = tempfile::tempdir().unwrap();
-    rxv(&server, dir.path())
-        .args(["cite", "2005.99999"])
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr("error: arXiv has no paper 2005.99999\n");
-}
-
-#[test]
 fn search_prints_matching_papers_as_text_or_json() {
     let server = MockServer::start(vec![(
         concat!(

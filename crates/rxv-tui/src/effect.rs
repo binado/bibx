@@ -8,6 +8,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
+use bibx_core::Identifier;
+use bibx_core::provider::Provider;
+use bibx_core::provider::inspire::Inspire;
 use crossterm::clipboard::CopyToClipboard;
 use crossterm::execute;
 use rxv_core::{Arxiv, ArxivId, Overwrite, Query, QueryResult, browser_command};
@@ -20,7 +23,8 @@ use crate::update::Msg;
 pub enum Effect {
     /// Fetch the results for `query`; reply with [`Msg::Listed`].
     Fetch(u64, Query),
-    /// Fetch arXiv's BibTeX entry; reply with [`Msg::Bibtex`].
+    /// Fetch the paper's BibTeX entry from INSPIRE, or from arXiv when INSPIRE has no
+    /// record; reply with [`Msg::Bibtex`].
     FetchBibtex(ArxivId),
     /// Put text on the terminal's clipboard.
     Copy(String),
@@ -155,6 +159,7 @@ fn spawn_metadata_worker(inbox: Inbox, mut lists: Lists) -> Sender<Job> {
     let (jobs, queue) = mpsc::channel();
     std::thread::spawn(move || {
         let arxiv = Arxiv::new();
+        let inspire = Inspire::new();
         let mut pacer = Pacer::new(REQUEST_GAP);
         for job in queue {
             let msg = match job {
@@ -166,7 +171,7 @@ fn spawn_metadata_worker(inbox: Inbox, mut lists: Lists) -> Sender<Job> {
                     },
                 },
                 Job::Bibtex(id) => Msg::Bibtex {
-                    result: pacer.run(|| arxiv.bibtex(&id)),
+                    result: bibtex(&id, &inspire, &arxiv, &mut pacer),
                     id,
                 },
             };
@@ -176,6 +181,19 @@ fn spawn_metadata_worker(inbox: Inbox, mut lists: Lists) -> Sender<Job> {
         }
     });
     jobs
+}
+
+fn bibtex(
+    id: &ArxivId,
+    inspire: &Inspire,
+    arxiv: &Arxiv,
+    pacer: &mut Pacer,
+) -> anyhow::Result<String> {
+    match inspire.fetch(&Identifier::parse(&format!("eprint:{id}"))) {
+        Ok(fetched) => Ok(fetched.entry().to_owned()),
+        Err(bibx_core::Error::NotFound(_)) => Ok(pacer.run(|| arxiv.bibtex(id))?),
+        Err(err) => Err(err.into()),
+    }
 }
 
 #[cfg(test)]
@@ -189,5 +207,33 @@ mod tests {
         let first = pacer.run(Instant::now);
         let second = pacer.run(Instant::now);
         assert!(second - first >= gap);
+    }
+
+    #[test]
+    fn bibtex_prefers_inspire_and_falls_back_to_arxiv() {
+        use rxv_core::testing::{MockServer, Reply};
+
+        let inspire_entry = "@article{Maldacena:1997re,\n    title = {T}\n}";
+        let arxiv_entry = "@misc{vaswani2017attention,\n    title = {A}\n}";
+        let server = MockServer::start(vec![
+            (
+                "/api/arxiv/hep-th/9711200?format=bibtex".into(),
+                Reply::bytes(200, "text/plain", inspire_entry.into()),
+            ),
+            (
+                "/api/arxiv/1706.03762?format=bibtex".into(),
+                Reply::status(404, "{}"),
+            ),
+            (
+                "/bibtex/1706.03762v2".into(),
+                Reply::bytes(200, "text/plain", arxiv_entry.into()),
+            ),
+        ]);
+        let inspire = Inspire::with_base_url(&server.url);
+        let arxiv = Arxiv::with_base_url(&server.url);
+        let mut pacer = Pacer::new(Duration::ZERO);
+        let mut fetch = |id: &str| bibtex(&id.parse().unwrap(), &inspire, &arxiv, &mut pacer);
+        assert_eq!(fetch("hep-th/9711200v2").unwrap(), inspire_entry);
+        assert_eq!(fetch("1706.03762v2").unwrap(), arxiv_entry);
     }
 }

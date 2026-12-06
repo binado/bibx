@@ -158,17 +158,6 @@ fn search_help_explains_the_query_syntax() {
 }
 
 #[test]
-fn cite_help_describes_the_bibtex_export() {
-    let dir = tempfile::tempdir().unwrap();
-    let result = rxv(&dir)
-        .args(["cite", "--help"])
-        .assert()
-        .success()
-        .stderr("");
-    assert_snapshot!(str::from_utf8(&result.get_output().stdout).unwrap());
-}
-
-#[test]
 fn plain_rxv_without_a_terminal_prints_help() {
     let dir = tempfile::tempdir().unwrap();
     let result = rxv(&dir).assert().code(2).stdout("");

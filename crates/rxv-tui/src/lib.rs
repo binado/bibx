@@ -35,7 +35,7 @@ pub fn run(initial: Option<Query>) -> anyhow::Result<()> {
 }
 
 /// Like [`run`], but gets lists from `fetch`, on a background thread. `fetch` does any
-/// spacing its requests need. BibTeX and downloads still come from arXiv.
+/// spacing its requests need. BibTeX still comes from INSPIRE or arXiv, and downloads from arXiv.
 pub fn run_with_metadata(
     initial: Option<Query>,
     fetch: impl FnMut(&Query) -> anyhow::Result<QueryResult> + Send + 'static,

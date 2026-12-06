@@ -28,7 +28,7 @@ pub enum Msg {
     /// The reply to [`Effect::FetchBibtex`].
     Bibtex {
         id: ArxivId,
-        result: rxv_core::Result<String>,
+        result: anyhow::Result<String>,
     },
     /// News from the download queue.
     Download {
@@ -99,7 +99,7 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Effect> {
                 copy(app, entry, format!("BibTeX for {id}"))
             }
             Err(err) => {
-                app.status = Some(Status::Error(describe(&err)));
+                app.status = Some(Status::Error(format!("{err:#}")));
                 Vec::new()
             }
         },

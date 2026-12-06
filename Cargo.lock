@@ -2933,6 +2933,7 @@ name = "rxv-tui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bibx-core",
  "crossterm",
  "ctrlc",
  "insta",
