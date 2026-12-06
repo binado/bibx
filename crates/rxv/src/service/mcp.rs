@@ -175,7 +175,8 @@ impl ArxivTools {
             .scheduler
             .download(id.clone(), artifact)
             .await
-            .map_err(|mut error| {
+            .map_err(|error| {
+                let mut error = ApiError::from(error);
                 error.body.message = format!("{}. Direct arXiv URL: {url}", error.body.message);
                 error
             })?;

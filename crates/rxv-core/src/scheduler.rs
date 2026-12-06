@@ -1,3 +1,5 @@
+//! A shared, paced queue of arXiv requests for long-running services.
+
 use std::{
     collections::HashMap,
     future::Future,
@@ -5,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use rxv_core::{
+use crate::{
     Artifact, ArxivId, AsyncArxiv, SearchOptions,
     metadata::{AnnouncementFeed, Paper, SearchPage},
 };
@@ -14,8 +16,6 @@ use tokio::{
     task::{AbortHandle, JoinSet},
     time::{Instant, sleep_until, timeout},
 };
-
-use super::ApiError;
 
 const CAPACITY: usize = 64;
 /// Counted apart from [`CAPACITY`], so that downloads cannot crowd out metadata.
@@ -26,6 +26,46 @@ const CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 const INTERVAL: Duration = Duration::from_secs(3);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 const MAX_ARTIFACT_BYTES: usize = 20 * 1024 * 1024;
+/// The pause when arXiv asks for one without saying how long.
+const DEFAULT_BACKOFF: Duration = Duration::from_secs(30);
+
+/// Why a [`Scheduler`] request failed. Clonable, since callers waiting on the same request
+/// share one outcome.
+#[derive(Debug, Clone, thiserror::Error)]
+#[non_exhaustive]
+pub enum SchedulerError {
+    #[error(transparent)]
+    Upstream(Arc<crate::Error>),
+    #[error("the request queue is full")]
+    QueueFull,
+    #[error("the request scheduler stopped")]
+    Stopped,
+    #[error("arXiv did not finish answering in time")]
+    Timeout,
+    #[error("the request failed unexpectedly: {0}")]
+    Panicked(String),
+}
+
+impl SchedulerError {
+    /// How long arXiv should be left alone after this error.
+    fn backoff(&self) -> Option<Duration> {
+        match self {
+            Self::Upstream(error) => match **error {
+                crate::Error::Throttled { retry_after, .. } => {
+                    Some(retry_after.unwrap_or(DEFAULT_BACKOFF))
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+impl From<crate::Error> for SchedulerError {
+    fn from(error: crate::Error) -> Self {
+        Self::Upstream(Arc::new(error))
+    }
+}
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Request {
@@ -48,7 +88,7 @@ impl Request {
         matches!(self, Self::Download(..))
     }
 
-    async fn fetch(self, upstream: &AsyncArxiv) -> Result<Reply, ApiError> {
+    async fn fetch(self, upstream: &AsyncArxiv) -> Result<Reply, SchedulerError> {
         Ok(match self {
             Self::Search(query, start, opts) => {
                 Reply::Search(Arc::new(upstream.search_page(&query, start, opts).await?))
@@ -64,7 +104,7 @@ impl Request {
     }
 }
 
-type Outcome = Result<Reply, ApiError>;
+type Outcome = Result<Reply, SchedulerError>;
 type Waiters = Vec<oneshot::Sender<Outcome>>;
 
 #[derive(Default)]
@@ -88,8 +128,12 @@ impl Pending {
     }
 }
 
+/// Runs arXiv requests from many callers: metadata and downloads each in their own lane,
+/// starts spaced by arXiv's interval, identical requests sharing one fetch, feeds cached
+/// briefly, and a pause when arXiv asks to slow down. Must be created inside a Tokio
+/// runtime.
 #[derive(Clone)]
-pub(super) struct Scheduler {
+pub struct Scheduler {
     metadata: mpsc::Sender<Request>,
     downloads: mpsc::Sender<Request>,
     pending: Arc<Mutex<Pending>>,
@@ -97,7 +141,7 @@ pub(super) struct Scheduler {
 }
 
 impl Scheduler {
-    pub(super) fn new(upstream: AsyncArxiv) -> Self {
+    pub fn new(upstream: AsyncArxiv) -> Self {
         let upstream = Arc::new(upstream);
         Self::with_fetch(move |request| {
             let upstream = upstream.clone();
@@ -107,7 +151,7 @@ impl Scheduler {
 
     fn with_fetch<F>(fetch: impl Fn(Request) -> F + Send + Sync + 'static) -> Self
     where
-        F: Future<Output = Result<Reply, ApiError>> + Send + 'static,
+        F: Future<Output = Result<Reply, SchedulerError>> + Send + 'static,
     {
         let (metadata, metadata_queue) = mpsc::channel(CAPACITY);
         let (downloads, download_queue) = mpsc::channel(DOWNLOAD_CAPACITY);
@@ -125,19 +169,19 @@ impl Scheduler {
         }
     }
 
-    pub(super) fn stop(&self) {
+    pub fn stop(&self) {
         let mut pending = self.pending.lock().unwrap();
         pending.stopped = true;
         self.workers.iter().for_each(AbortHandle::abort);
         pending.requests.clear();
     }
 
-    pub(super) async fn search(
+    pub async fn search(
         &self,
         query: String,
         start: u32,
         opts: SearchOptions,
-    ) -> Result<Arc<SearchPage>, ApiError> {
+    ) -> Result<Arc<SearchPage>, SchedulerError> {
         match self.request(Request::Search(query, start, opts)).await? {
             Reply::Search(page) => Ok(page),
             _ => unreachable!("a search request gets a search reply"),
@@ -145,25 +189,25 @@ impl Scheduler {
     }
 
     /// One batch of paper metadata, in upstream order.
-    pub(super) async fn paper_batch(&self, ids: Vec<ArxivId>) -> Result<Arc<Vec<Paper>>, ApiError> {
+    pub async fn paper_batch(&self, ids: Vec<ArxivId>) -> Result<Arc<Vec<Paper>>, SchedulerError> {
         match self.request(Request::Papers(ids)).await? {
             Reply::Papers(papers) => Ok(papers),
             _ => unreachable!("a papers request gets a papers reply"),
         }
     }
 
-    pub(super) async fn feed(&self, category: String) -> Result<Arc<AnnouncementFeed>, ApiError> {
+    pub async fn feed(&self, category: String) -> Result<Arc<AnnouncementFeed>, SchedulerError> {
         match self.request(Request::Feed(category)).await? {
             Reply::Feed(feed) => Ok(feed),
             _ => unreachable!("a feed request gets a feed reply"),
         }
     }
 
-    pub(super) async fn download(
+    pub async fn download(
         &self,
         id: ArxivId,
         artifact: Artifact,
-    ) -> Result<Arc<Vec<u8>>, ApiError> {
+    ) -> Result<Arc<Vec<u8>>, SchedulerError> {
         match self.request(Request::Download(id, artifact)).await? {
             Reply::Download(bytes) => Ok(bytes),
             _ => unreachable!("a download request gets a download reply"),
@@ -175,7 +219,7 @@ impl Scheduler {
         {
             let mut pending = self.pending.lock().unwrap();
             if pending.stopped {
-                return Err(ApiError::scheduler_stopped());
+                return Err(SchedulerError::Stopped);
             }
             if let Request::Feed(category) = &request
                 && let Some((expires, cached)) = pending.feeds.get(category)
@@ -198,27 +242,27 @@ impl Scheduler {
                     .filter(|pending| pending.is_download() == download)
                     .count();
                 if admitted >= capacity {
-                    return Err(ApiError::queue_full());
+                    return Err(SchedulerError::QueueFull);
                 }
                 queue
                     .try_send(request.clone())
                     .map_err(|error| match error {
-                        mpsc::error::TrySendError::Full(_) => ApiError::queue_full(),
-                        mpsc::error::TrySendError::Closed(_) => ApiError::scheduler_stopped(),
+                        mpsc::error::TrySendError::Full(_) => SchedulerError::QueueFull,
+                        mpsc::error::TrySendError::Closed(_) => SchedulerError::Stopped,
                     })?;
                 pending.requests.insert(request, vec![reply]);
             }
         }
         result
             .await
-            .unwrap_or_else(|_| Err(ApiError::scheduler_stopped()))
+            .unwrap_or_else(|_| Err(SchedulerError::Stopped))
     }
 
-    pub(super) fn is_stopped(&self) -> bool {
+    pub fn is_stopped(&self) -> bool {
         self.pending.lock().unwrap().stopped
     }
 
-    pub(super) fn is_idle(&self) -> bool {
+    pub fn is_idle(&self) -> bool {
         self.pending.lock().unwrap().requests.is_empty()
     }
 }
@@ -269,7 +313,7 @@ async fn run<F>(
     pacer: Arc<Pacer>,
     fetch: Arc<impl Fn(Request) -> F>,
 ) where
-    F: Future<Output = Result<Reply, ApiError>> + Send + 'static,
+    F: Future<Output = Result<Reply, SchedulerError>> + Send + 'static,
 {
     // Dropping the set, as aborting the worker does, cancels the fetch in flight.
     let mut fetches = JoinSet::new();
@@ -281,12 +325,12 @@ async fn run<F>(
         fetches.spawn(timeout(FETCH_TIMEOUT, fetch(request.clone())));
         let outcome = match fetches.join_next().await.expect("a fetch was spawned") {
             Ok(Ok(outcome)) => outcome,
-            Ok(Err(_)) => Err(ApiError::upstream_timeout()),
-            Err(panic) => Err(ApiError::fetch_failed(panic)),
+            Ok(Err(_)) => Err(SchedulerError::Timeout),
+            Err(panic) => Err(SchedulerError::Panicked(panic.to_string())),
         };
 
         if let Err(error) = &outcome
-            && let Some(pause) = error.backoff
+            && let Some(pause) = error.backoff()
         {
             pacer.back_off(pause);
         }
@@ -411,7 +455,7 @@ mod tests {
             waiting.push(admit(&scheduler, download(number)).await);
         }
         let result = scheduler.request(download(DOWNLOAD_CAPACITY)).await;
-        assert!(matches!(result, Err(error) if error.body.code == "queue_full"));
+        assert!(matches!(result, Err(SchedulerError::QueueFull)));
         let feed = scheduler.request(Request::Feed("cs.LG".into())).await;
         assert!(feed.is_ok());
     }
@@ -425,7 +469,7 @@ mod tests {
             let scheduler = Scheduler::with_fetch(move |job| async move {
                 match job {
                     Request::Feed(category) if category == "throttled" => {
-                        Err(ApiError::from(rxv_core::Error::Throttled {
+                        Err(SchedulerError::from(crate::Error::Throttled {
                             status: 429,
                             retry_after: Some(asked),
                         }))
@@ -435,7 +479,9 @@ mod tests {
             });
             let start = Instant::now();
             let result = scheduler.request(Request::Feed("throttled".into())).await;
-            assert!(matches!(result, Err(error) if error.body.code == "upstream_throttled"));
+            assert!(
+                matches!(&result, Err(SchedulerError::Upstream(error)) if matches!(**error, crate::Error::Throttled { .. }))
+            );
             assert!(scheduler.request(download(1)).await.is_ok());
             assert!(start.elapsed() >= waited);
             assert!(start.elapsed() < waited + INTERVAL);
@@ -521,7 +567,7 @@ mod tests {
             waiting.push(admit(&scheduler, Request::Feed(format!("feed-{i}"))).await);
         }
         let result = scheduler.request(Request::Feed("overflow".into())).await;
-        assert!(matches!(result, Err(error) if error.body.code == "queue_full"));
+        assert!(matches!(result, Err(SchedulerError::QueueFull)));
         release.notify_one();
         assert!(first.await.unwrap().is_ok());
         for waiter in waiting {
@@ -538,9 +584,13 @@ mod tests {
                 _ => Ok(no_papers()),
             }
         });
-        for (category, code) in [("panic", "internal_error"), ("stall", "upstream_timeout")] {
+        for (category, timed_out) in [("panic", false), ("stall", true)] {
             let result = scheduler.request(Request::Feed(category.into())).await;
-            assert!(matches!(result, Err(error) if error.body.code == code));
+            match result {
+                Err(SchedulerError::Panicked(_)) => assert!(!timed_out),
+                Err(SchedulerError::Timeout) => assert!(timed_out),
+                _ => panic!("expected a failure for {category}"),
+            }
             assert!(scheduler.is_idle());
         }
         scheduler

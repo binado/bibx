@@ -1,7 +1,6 @@
 mod discovery;
 mod local_metadata;
 mod mcp;
-mod scheduler;
 mod termination;
 
 use std::{
@@ -26,8 +25,9 @@ use axum::{
 use clap::{Args, Subcommand};
 use rmcp::schemars::{self, JsonSchema};
 use rxv_core::{
-    Arxiv, ArxivId, ArxivMetadataClient, ArxivMetadataClientError, AsyncArxiv, SearchOptions,
-    SortBy, SortOrder, metadata, metadata_client::ErrorResponse, validate_category,
+    Arxiv, ArxivId, ArxivMetadataClient, ArxivMetadataClientError, AsyncArxiv, Scheduler,
+    SchedulerError, SearchOptions, SortBy, SortOrder, metadata, metadata_client::ErrorResponse,
+    validate_category,
 };
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -38,7 +38,6 @@ use tokio::{
 
 use discovery::Discovery;
 pub(crate) use local_metadata::LocalMetadata;
-use scheduler::Scheduler;
 use termination::Termination;
 
 #[derive(Debug, Subcommand)]
@@ -366,7 +365,7 @@ async fn search_papers(
     if !(1..=Arxiv::MAX_SEARCH_RESULTS).contains(&params.limit) {
         return Err(rxv_core::Error::SearchLimit(params.limit).into());
     }
-    scheduler.search(params.q, params.start, opts).await
+    Ok(scheduler.search(params.q, params.start, opts).await?)
 }
 
 async fn feed(
@@ -383,7 +382,7 @@ async fn list_announcements(
     category: String,
 ) -> Result<Arc<metadata::AnnouncementFeed>, ApiError> {
     validate_category(&category)?;
-    scheduler.feed(category).await
+    Ok(scheduler.feed(category).await?)
 }
 
 fn query_params<T>(params: Result<Query<T>, QueryRejection>) -> Result<T, ApiError> {
@@ -396,12 +395,7 @@ fn query_params<T>(params: Result<Query<T>, QueryRejection>) -> Result<T, ApiErr
 struct ApiError {
     status: StatusCode,
     body: ErrorResponse,
-    /// How long arXiv should be left alone after this error.
-    backoff: Option<Duration>,
 }
-
-/// The pause when arXiv asks for one without saying how long.
-const DEFAULT_BACKOFF: Duration = Duration::from_secs(30);
 
 impl ApiError {
     fn new(status: StatusCode, code: &str, message: impl Into<String>) -> Self {
@@ -411,7 +405,6 @@ impl ApiError {
                 code: code.into(),
                 message: message.into(),
             },
-            backoff: None,
         }
     }
 
@@ -450,19 +443,33 @@ impl ApiError {
             format!("the result could not be serialized: {error}"),
         )
     }
+}
 
-    fn fetch_failed(error: tokio::task::JoinError) -> Self {
-        Self::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal_error",
-            format!("the request failed unexpectedly: {error}"),
-        )
+impl From<SchedulerError> for ApiError {
+    fn from(error: SchedulerError) -> Self {
+        match error {
+            SchedulerError::Upstream(error) => Self::upstream(&error),
+            SchedulerError::QueueFull => Self::queue_full(),
+            SchedulerError::Stopped => Self::scheduler_stopped(),
+            SchedulerError::Timeout => Self::upstream_timeout(),
+            error => Self::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                error.to_string(),
+            ),
+        }
     }
 }
 
 impl From<rxv_core::Error> for ApiError {
     fn from(error: rxv_core::Error) -> Self {
-        use rxv_core::{Error, ErrorKind};
+        Self::upstream(&error)
+    }
+}
+
+impl ApiError {
+    fn upstream(error: &rxv_core::Error) -> Self {
+        use rxv_core::ErrorKind;
 
         let (status, code) = match error.kind() {
             ErrorKind::InvalidInput => (StatusCode::BAD_REQUEST, "invalid_input"),
@@ -474,14 +481,13 @@ impl From<rxv_core::Error> for ApiError {
             ErrorKind::Upstream => (StatusCode::BAD_GATEWAY, "upstream_failure"),
             ErrorKind::Local => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
         };
-        let backoff = match &error {
-            Error::Throttled { retry_after, .. } => Some(retry_after.unwrap_or(DEFAULT_BACKOFF)),
-            _ => None,
-        };
-        Self {
-            backoff,
-            ..Self::new(status, code, format!("{:#}", anyhow::Error::new(error)))
+        let mut message = error.to_string();
+        let mut source = std::error::Error::source(error);
+        while let Some(cause) = source {
+            message.push_str(&format!(": {cause}"));
+            source = cause.source();
         }
+        Self::new(status, code, message)
     }
 }
 

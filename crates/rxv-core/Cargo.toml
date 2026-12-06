@@ -24,11 +24,12 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
+tokio = { version = "1", features = ["rt", "sync", "time"] }
 reqwest.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt"] }
+tokio = { version = "1", features = ["macros", "rt", "test-util"] }
 
 [[test]]
 name = "async_download"

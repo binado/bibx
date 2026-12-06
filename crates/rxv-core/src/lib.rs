@@ -15,6 +15,7 @@ pub mod metadata_client;
 pub mod paper;
 pub mod query;
 pub mod save;
+pub mod scheduler;
 #[cfg(feature = "testing")]
 pub mod testing;
 
@@ -28,3 +29,4 @@ pub use metadata_client::{ArxivMetadataClient, ArxivMetadataClientError};
 pub use paper::Paper;
 pub use query::{Query, QueryResult, SearchOptions, SortBy, SortOrder};
 pub use save::{Destination, Overwrite, Progress};
+pub use scheduler::{Scheduler, SchedulerError};
