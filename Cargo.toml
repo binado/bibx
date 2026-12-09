@@ -44,3 +44,13 @@ zotero-client = { path = "crates/zotero-client", version = "0.1.0" }
 [profile.release]
 lto = "thin"
 strip = true
+
+# Levels live here; CI and hooks still pass `-D warnings`.
+# Group priority -1 lets a more specific lint or `#[allow]` override the group.
+[workspace.lints.rust]
+# The libc::sigaction helper in rxv is the one `#[allow(unsafe_code)]`.
+unsafe_code = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

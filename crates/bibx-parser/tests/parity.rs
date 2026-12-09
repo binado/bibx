@@ -44,7 +44,7 @@ fn ours(src: &str) -> Vec<Flat> {
         .collect()
 }
 
-fn theirs(raw: &RawBibliography) -> Vec<Flat> {
+fn theirs(raw: &RawBibliography<'_>) -> Vec<Flat> {
     raw.entries
         .iter()
         .map(|e| Flat {

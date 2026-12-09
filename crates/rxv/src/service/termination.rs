@@ -41,6 +41,7 @@ impl Termination {
     }
 }
 
+#[allow(unsafe_code)] // libc::sigaction has no safe wrapper
 fn is_ignored(signal: libc::c_int) -> io::Result<bool> {
     let mut action = std::mem::MaybeUninit::<libc::sigaction>::uninit();
     // SAFETY: with no new action, sigaction only writes the current one to `action`.

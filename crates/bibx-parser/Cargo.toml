@@ -14,3 +14,6 @@ include = ["src/**", "README.md", "LICENSE"]
 [dev-dependencies]
 biblatex.workspace = true
 proptest = "1"
+
+[lints]
+workspace = true

@@ -25,3 +25,6 @@ bibx-core = { workspace = true, features = ["testing"] }
 insta = "1"
 rxv-core = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
+
+[lints]
+workspace = true
