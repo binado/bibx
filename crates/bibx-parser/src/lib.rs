@@ -79,8 +79,7 @@ impl Item<'_> {
     pub fn span(&self) -> Span {
         match self {
             Item::Entry(e) | Item::String(e) => e.span,
-            Item::Preamble(span) | Item::Comment(span) => *span,
-            Item::Error { span, .. } => *span,
+            Item::Preamble(span) | Item::Comment(span) | Item::Error { span, .. } => *span,
         }
     }
 }

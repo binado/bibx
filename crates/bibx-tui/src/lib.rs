@@ -323,7 +323,7 @@ impl Browser {
                         self.status = Some(open_provider(
                             desktop,
                             "arXiv",
-                            paper.arxiv.as_ref().map(|url| url.as_str()),
+                            paper.arxiv.as_ref().map(url::Url::as_str),
                         ));
                     }
                     KeyCode::Char('i') => self.open_inspire(id, desktop),
@@ -395,6 +395,8 @@ impl Browser {
         self.lookup = None;
     }
 
+    // Layout is one top-to-bottom pass over the frame.
+    #[allow(clippy::too_many_lines)]
     fn draw(&mut self, frame: &mut Frame<'_>, filename: &str) {
         let skipped = self.bib.skipped;
         let warning = u16::from(skipped > 0);
@@ -499,7 +501,7 @@ impl Browser {
                     frame.render_widget(Paragraph::new(format!("Filter: {}", self.query)), filter);
                 }
             }
-        };
+        }
         if self.visible.is_empty() {
             let message = if self.bib.papers.is_empty() {
                 "No entries"
@@ -653,11 +655,11 @@ mod tests {
     }
 
     fn browser() -> Browser {
-        let src = r#"
+        let src = r"
             @article{Exact:Key, title = {Beta}, author = {Ada Zulu}}
             @article{Exact:Key, title = {Alpha}, author = {Juan Brown},
                 eprint = {2005.12345}, url = {https://inspirehep.net/literature/451647}}
-        "#;
+        ";
         Browser::new(browse(&BibFile::from_source("refs.bib", src.to_owned())))
     }
 
@@ -702,7 +704,7 @@ mod tests {
         for code in [Char('/'), Char('x')] {
             assert!(!key(&mut app, &mut desktop, code));
         }
-        assert!(app.visible.is_empty());
+        assert_eq!(app.visible.as_slice(), [] as [usize; 0]);
         assert_eq!(app.selected_id(), None);
         assert!(!key(&mut app, &mut desktop, Esc));
         assert_eq!(app.visible, [1]);
@@ -731,7 +733,7 @@ mod tests {
                 "https://inspirehep.net/literature/451647",
             ]
         );
-        assert!(desktop.lookups.is_empty());
+        assert_eq!(desktop.lookups.as_slice(), [] as [String; 0]);
 
         desktop.fail = true;
         assert!(!key(&mut app, &mut desktop, Char('i')));
@@ -766,7 +768,7 @@ mod tests {
             .buffer()
             .content()
             .iter()
-            .map(|cell| cell.symbol())
+            .map(ratatui::buffer::Cell::symbol)
             .collect()
     }
 
@@ -784,7 +786,7 @@ mod tests {
             assert!(!key(&mut app, &mut desktop, code));
         }
         assert_eq!(desktop.lookups, ["hep-th/9711200"]);
-        assert!(desktop.opened.is_empty());
+        assert_eq!(desktop.opened.as_slice(), [] as [String; 0]);
         assert!(screen(&mut app, 80, 12).contains("Looking up the INSPIRE record for paper"));
 
         let record_url = "https://inspirehep.net/literature/451647";
@@ -870,7 +872,7 @@ mod tests {
             .buffer()
             .content()
             .iter()
-            .map(|cell| cell.symbol())
+            .map(ratatui::buffer::Cell::symbol)
             .collect();
         let screen = screen.replace(' ', "");
         assert!(screen.contains(&url));
@@ -919,7 +921,7 @@ mod tests {
         }
         let palette: String = after.content()[12 * 40..]
             .iter()
-            .map(|cell| cell.symbol())
+            .map(ratatui::buffer::Cell::symbol)
             .collect();
         assert!(palette.contains("Sort by  Key (desc)"));
         assert!(palette.contains("d toggle order"));

@@ -319,12 +319,7 @@ fn papers_compare_versions_as_numbers() {
 #[test]
 fn an_empty_batch_makes_no_request() {
     let server = MockServer::start(Vec::new());
-    assert!(
-        Arxiv::with_base_url(&server.url)
-            .papers(&[])
-            .unwrap()
-            .is_empty()
-    );
+    assert_eq!(Arxiv::with_base_url(&server.url).papers(&[]).unwrap(), []);
     assert!(server.requests().is_empty());
 }
 
@@ -499,7 +494,7 @@ fn announcements_preserve_feed_order_and_versions() {
 fn announcements_accept_empty_feeds_and_reject_invalid_categories() {
     let server = MockServer::start(vec![("/atom/hep-th".into(), Reply::atom(feed(&[])))]);
     let arxiv = Arxiv::with_base_url(&server.url);
-    assert!(arxiv.announcements("hep-th").unwrap().is_empty());
+    assert_eq!(arxiv.announcements("hep-th").unwrap(), []);
     assert!(matches!(
         arxiv.announcements("cs/LG"),
         Err(Error::InvalidCategory)

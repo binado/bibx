@@ -377,6 +377,7 @@ mod tests {
 
     /// A scheduler that reports each fetch as it starts. Those equal to one in `held`
     /// then wait to be released.
+    #[allow(clippy::similar_names)] // `hold` is whether this job is one of the `held` requests.
     fn holding<const N: usize>(
         held: [Request; N],
     ) -> (

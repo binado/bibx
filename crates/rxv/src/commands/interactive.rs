@@ -33,8 +33,7 @@ pub fn run(query: Option<Query>) -> anyhow::Result<()> {
 
 #[cfg(feature = "tui")]
 fn tui(query: Option<Query>) -> anyhow::Result<()> {
-    let client = crate::service::LocalMetadata;
-    rxv_tui::run_with_metadata(query, move |query| client.list(query))
+    rxv_tui::run_with_metadata(query, crate::service::LocalMetadata::list)
 }
 
 #[cfg(not(feature = "tui"))]

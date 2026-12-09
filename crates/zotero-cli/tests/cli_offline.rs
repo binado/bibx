@@ -28,7 +28,7 @@ fn help() {
         .unwrap();
 
     assert!(output.status.success());
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr.as_slice(), b"");
     insta::assert_snapshot!(String::from_utf8(output.stdout).unwrap());
 }
 
@@ -40,7 +40,7 @@ fn version() {
         .unwrap();
 
     assert!(output.status.success());
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr.as_slice(), b"");
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         concat!("zocl ", env!("CARGO_PKG_VERSION"), "\n")
@@ -55,7 +55,7 @@ fn invalid_stdin_reports_json_on_stderr() {
         .output()
         .unwrap();
     assert!(!out.status.success());
-    assert!(out.stdout.is_empty());
+    assert_eq!(out.stdout.as_slice(), b"");
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert!(err["error"].as_str().unwrap().contains("item JSON"));
 }
@@ -330,7 +330,7 @@ fn attachment_failure_before_the_child_exists_reports_parent_only_in_json() {
         "",
     );
     worker.join().unwrap();
-    assert!(out.stdout.is_empty());
+    assert_eq!(out.stdout.as_slice(), b"");
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(err["parent_key"], "PARENT23");
     assert!(err["attachment_key"].is_null());
@@ -358,7 +358,7 @@ fn plain_attachment_error_shows_resume_argument_when_child_key_is_known() {
         &[("ZOTERO_API_URL", api.as_str())],
         "",
     );
-    assert!(out.stdout.is_empty());
+    assert_eq!(out.stdout.as_slice(), b"");
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(
         stderr

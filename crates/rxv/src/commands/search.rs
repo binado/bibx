@@ -7,7 +7,7 @@ use super::papers::write_papers;
 /// Search arXiv for papers.
 ///
 /// Use native arXiv query syntax, such as 'cat:cs.LG AND ti:diffusion':
-/// https://info.arxiv.org/help/api/user-manual.html#51-details-of-query-construction
+/// <https://info.arxiv.org/help/api/user-manual.html#51-details-of-query-construction>
 ///
 /// Text output lists each paper with an ID you can pass to view or get: as a table in a
 /// terminal, otherwise as one tab-separated `ID<TAB>title` line per paper.
@@ -76,6 +76,6 @@ pub fn run(args: SearchArgs) -> anyhow::Result<()> {
             opts,
         }));
     }
-    let papers = crate::service::LocalMetadata.search(&args.query, opts)?;
+    let papers = crate::service::LocalMetadata::search(&args.query, opts)?;
     write_papers(&papers, args.json)
 }

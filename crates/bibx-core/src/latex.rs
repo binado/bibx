@@ -14,7 +14,7 @@ const FIELD: &str = "x";
 ///
 /// Math, unknown commands and `~` are kept. Line breaks may remain in the result.
 pub(crate) fn decode(latex: &str) -> Option<String> {
-    with_chunks(latex, |chunks| chunks.format_verbatim())
+    with_chunks(latex, ChunksExt::format_verbatim)
 }
 
 pub(crate) fn decode_authors(latex: &str) -> Option<(String, Option<String>)> {

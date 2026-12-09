@@ -45,7 +45,7 @@ pub struct AddArgs {
     file: FileArgs,
 }
 
-pub fn run(args: AddArgs) -> anyhow::Result<()> {
+pub fn run(args: &AddArgs) -> anyhow::Result<()> {
     let id = Identifier::from_fetch_arg(&args.id)?;
     if id.kind() == Kind::Key {
         return Err(Error::UnfetchableKey(id.value().to_string()).into());

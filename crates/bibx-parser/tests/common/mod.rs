@@ -23,5 +23,5 @@ pub fn fixtures() -> Vec<PathBuf> {
 
 pub fn read(path: &Path) -> String {
     String::from_utf8(std::fs::read(path).unwrap())
-        .unwrap_or_else(|_| panic!("{path:?} is not UTF-8"))
+        .unwrap_or_else(|_| panic!("{} is not UTF-8", path.display()))
 }

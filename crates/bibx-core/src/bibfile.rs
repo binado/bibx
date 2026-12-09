@@ -134,7 +134,7 @@ mod tests {
         assert_eq!(keys(SRC, "doi:10.4310/atmp.1998"), ["A:1"]);
         assert_eq!(keys(SRC, "doi:10.1/x"), ["B:2"]);
         assert_eq!(keys(SRC, "inspire:A:1"), ["A:1"]);
-        assert!(keys(SRC, "nope").is_empty());
+        assert_eq!(keys(SRC, "nope").as_slice(), [] as [String; 0]);
     }
 
     #[test]

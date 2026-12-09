@@ -33,6 +33,7 @@ impl Reply {
         }
     }
 
+    #[must_use]
     pub fn with_declared_length(mut self, length: usize) -> Self {
         self.declared_length = Some(length);
         self
@@ -129,11 +130,10 @@ fn handle(
             headers.push((k.trim().to_ascii_lowercase(), v.trim().to_string()));
         }
     }
-    let reply = routes
-        .iter()
-        .find(|(t, _)| *t == target)
-        .map(|(_, r)| r.clone())
-        .unwrap_or_else(|| Reply::status(404, r#"{"status": 404, "message": "no such route"}"#));
+    let reply = routes.iter().find(|(t, _)| *t == target).map_or_else(
+        || Reply::status(404, r#"{"status": 404, "message": "no such route"}"#),
+        |(_, reply)| reply.clone(),
+    );
     if let Ok(mut all) = requests.lock() {
         all.push(Request { target, headers });
     }

@@ -159,14 +159,11 @@ impl<'s> Cursor<'s> {
             return self.comment(start);
         }
         self.skip_ws();
-        let open = match self.peek() {
-            Some(b @ (b'{' | b'(')) => b,
-            _ => {
-                return self.error(
-                    ParseErrorKind::ExpectedDelimiter,
-                    "expected `{` or `(` after the entry type",
-                );
-            }
+        let Some(open @ (b'{' | b'(')) = self.peek() else {
+            return self.error(
+                ParseErrorKind::ExpectedDelimiter,
+                "expected `{` or `(` after the entry type",
+            );
         };
         self.pos += 1;
         let close = closing(open);
@@ -195,15 +192,12 @@ impl<'s> Cursor<'s> {
                 self.skip_ws();
                 let key = self.take_key(close);
                 self.skip_ws();
-                let fields = match self.peek() {
-                    Some(b',') => {
-                        self.pos += 1;
-                        self.fields(close)?
-                    }
-                    _ => {
-                        self.expect_close(close)?;
-                        Vec::new()
-                    }
+                let fields = if let Some(b',') = self.peek() {
+                    self.pos += 1;
+                    self.fields(close)?
+                } else {
+                    self.expect_close(close)?;
+                    Vec::new()
                 };
                 Ok(Item::Entry(Entry {
                     span: Span::new(start, self.pos),
@@ -254,16 +248,17 @@ impl<'s> Cursor<'s> {
             Some(b'{') => {
                 self.balanced()?;
             }
-            Some(b'(') => match self.find_byte(b')') {
-                Some(i) => self.pos = i + 1,
-                None => {
+            Some(b'(') => {
+                if let Some(i) = self.find_byte(b')') {
+                    self.pos = i + 1;
+                } else {
                     self.pos = self.bytes.len();
                     return self.error(
                         ParseErrorKind::Unterminated,
                         "`@comment(` is not closed before end of file",
                     );
                 }
-            },
+            }
             _ => self.pos = after_kw,
         }
         Ok(Item::Comment(Span::new(start, self.pos)))

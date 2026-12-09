@@ -35,8 +35,9 @@ pub fn format(src: &str, bib: &Bib<'_>, newline: Newline) -> String {
         match item {
             Item::Entry(entry) => render_record(src, entry, true, newline, &mut out),
             Item::String(entry) => render_record(src, entry, false, newline, &mut out),
-            Item::Preamble(span) | Item::Comment(span) => out.push_str(span.text(src)),
-            Item::Error { span, .. } => out.push_str(span.text(src)),
+            Item::Preamble(span) | Item::Comment(span) | Item::Error { span, .. } => {
+                out.push_str(span.text(src));
+            }
         }
     }
     out
@@ -55,11 +56,11 @@ fn render_record(src: &str, entry: &Entry<'_>, keyed: bool, newline: &str, out: 
     let mut leading = comments_in(src, entry.span.start + 1, entry.kind.span.start);
     leading.extend(comments_in(src, entry.kind.span.end, open_at));
     if entry.key.value.is_empty() {
-        let until = entry.fields.first().map(|f| f.span.start).unwrap_or(closer);
+        let until = entry.fields.first().map_or(closer, |f| f.span.start);
         leading.extend(comments_in(src, open_at + 1, until));
     } else {
         leading.extend(comments_in(src, open_at + 1, entry.key.span.start));
-        let until = entry.fields.first().map(|f| f.span.start).unwrap_or(closer);
+        let until = entry.fields.first().map_or(closer, |f| f.span.start);
         leading.extend(comments_in(src, entry.key.span.end, until));
     }
     let between: Vec<Vec<&str>> = entry

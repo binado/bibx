@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use crate::identifier::Identifier;
@@ -51,10 +52,10 @@ pub enum Error {
 }
 
 fn list_paths(paths: &[PathBuf]) -> String {
-    paths
-        .iter()
-        .map(|p| format!("\n  {}", p.display()))
-        .collect()
+    paths.iter().fold(String::new(), |mut out, path| {
+        let _ = write!(out, "\n  {}", path.display());
+        out
+    })
 }
 
 impl Error {

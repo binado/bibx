@@ -228,6 +228,8 @@ fn is_assignment(token: &str) -> bool {
 }
 
 /// Parses a fixture file into runnable tests.
+// One pass over the lines; splitting it would hide how sections nest.
+#[allow(clippy::too_many_lines)]
 pub(crate) fn parse(file_name: &str, text: &str, program: &str) -> Result<Vec<Test>, ParseError> {
     let lines = Lines::new(text);
     let mut stack: Vec<Section> = Vec::new();
@@ -407,6 +409,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::similar_names)] // `test` is the parsed case; `text` is the fixture source.
     fn parses_files_command_and_expected_output() {
         let text = "# A\n\n## B\n\n`x/a.toml`:\n\n```toml\nk = 1\n```\n\n```console\n$ FOO='a b' knf x/a.toml -i\n? 1\n```\n\n`stderr`:\n\n```text\nboom\n```\n";
         let tests = parse("t.md", text, "knf").unwrap();

@@ -32,6 +32,7 @@ pub enum Direction {
 }
 
 impl Direction {
+    #[must_use]
     pub fn reversed(self) -> Self {
         match self {
             Self::Ascending => Self::Descending,
@@ -277,7 +278,10 @@ mod tests {
         assert_eq!(in_default_order(&bib, "BETA &", Sort::File), [0, 2]);
         assert_eq!(in_default_order(&bib, "MÜLLER", Sort::File), [2]);
         assert_eq!(in_default_order(&bib, "BLANK", Sort::File), [3]);
-        assert!(in_default_order(&bib, "missing", Sort::File).is_empty());
+        assert_eq!(
+            in_default_order(&bib, "missing", Sort::File).as_slice(),
+            [] as [usize; 0]
+        );
         assert_eq!(in_default_order(&bib, "", Sort::File), [0, 1, 2, 3]);
         assert_eq!(in_default_order(&bib, "", Sort::Key), [1, 3, 0, 2]);
         assert_eq!(in_default_order(&bib, "", Sort::Date), [2, 0, 1, 3]);
@@ -348,12 +352,12 @@ mod tests {
     #[test]
     fn provider_links_prefer_known_records_and_encode_search() {
         let bib = project(
-            r#"
+            r"
             @article{local, eprint = {arXiv:hep-th/9711200v2}, url = {http://inspirehep.net/literature/451647?old=1}}
             @article{arxiv, url = {https://arxiv.org/pdf/2005.12345v2.pdf}, doi = {10.1/other}}
             @article{doi, eprint = {other}, doi = {https://doi.org/10.1/A&B}}
             @misc{unavailable, url = {https://example.com/paper}}
-        "#,
+        ",
         );
         let rows = &bib.papers;
         assert_eq!(

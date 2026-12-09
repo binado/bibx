@@ -26,5 +26,5 @@ fn list_succeeds_if_the_pipe_reader_closes() {
     drop(reader);
     let output = list().stdout(writer).output().unwrap();
     assert!(output.status.success());
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr.as_slice(), b"");
 }

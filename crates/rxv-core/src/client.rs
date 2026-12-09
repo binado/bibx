@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::io::Read;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -168,7 +169,7 @@ impl Arxiv {
             .collect())
     }
 
-    /// Fetch one batch of up to [Self::IDS_PER_REQUEST] IDs in upstream order.
+    /// Fetch one batch of up to [`Self::IDS_PER_REQUEST`] IDs in upstream order.
     pub fn paper_batch(&self, ids: &[ArxivId]) -> Result<Vec<metadata::Paper>> {
         let Some(url) = self.urls.papers(ids)? else {
             return Ok(Vec::new());
@@ -299,7 +300,7 @@ impl MetadataUrls {
         let mut query = format!("id_list={id_list}");
         // The API returns at most 10 entries unless asked for more.
         if ids.len() > 10 {
-            query.push_str(&format!("&max_results={}", ids.len()));
+            let _ = write!(query, "&max_results={}", ids.len());
         }
         Ok(Some(self.query(&query)))
     }

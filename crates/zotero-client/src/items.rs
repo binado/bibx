@@ -33,6 +33,7 @@ impl NewItem {
 
     /// Set the `title` field. Item types that keep their title elsewhere, such as
     /// `note`, should set that field with [`NewItem::with_field`] instead.
+    #[must_use]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self

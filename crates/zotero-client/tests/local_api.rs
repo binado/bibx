@@ -228,7 +228,10 @@ fn refuses_upload_url_outside_the_local_server() {
     let error = client
         .attach_pdf_from_url(&key("PARENT23"), &format!("{base}/paper.pdf"))
         .unwrap_err();
-    assert_eq!(error.attachment_key().map(|k| k.as_str()), Some("CHILD234"));
+    assert_eq!(
+        error.attachment_key().map(zotero_client::ItemKey::as_str),
+        Some("CHILD234")
+    );
     assert!(error.to_string().contains("CHILD234"));
     worker.join().unwrap();
 }

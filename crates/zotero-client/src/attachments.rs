@@ -139,7 +139,7 @@ impl Client {
                     return Err(Error::AttachmentMismatch {
                         field,
                         expected: expected.to_owned(),
-                        actual: data.get(field).map(|v| v.to_string()),
+                        actual: data.get(field).map(ToString::to_string),
                     });
                 }
             }

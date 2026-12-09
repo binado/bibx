@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::{
     fs::{self, File, OpenOptions},
     io,
@@ -19,7 +20,10 @@ const MAX_LOG_BYTES: u64 = 1024 * 1024;
 pub(super) fn new_endpoint(address: SocketAddrV4) -> Result<ServerEndpoint> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).context("generating a metadata server token")?;
-    let token = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let token = bytes.iter().fold(String::new(), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    });
     Ok(ServerEndpoint {
         address,
         token,

@@ -19,29 +19,29 @@ pub(crate) struct LocalMetadata;
 
 impl LocalMetadata {
     #[cfg(feature = "tui")]
-    pub(crate) fn list(&self, query: &Query) -> Result<QueryResult> {
+    pub(crate) fn list(query: &Query) -> Result<QueryResult> {
         match query {
-            Query::Search { query, opts } => self.search(query, *opts).map(QueryResult::Papers),
-            Query::Papers(ids) => self.papers(ids).map(QueryResult::Papers),
+            Query::Search { query, opts } => Self::search(query, *opts).map(QueryResult::Papers),
+            Query::Papers(ids) => Self::papers(ids).map(QueryResult::Papers),
             Query::Feed { category } => {
-                self.announcements(category).map(QueryResult::Announcements)
+                Self::announcements(category).map(QueryResult::Announcements)
             }
         }
     }
 
-    pub(crate) fn papers(&self, ids: &[ArxivId]) -> Result<Vec<Paper>> {
+    pub(crate) fn papers(ids: &[ArxivId]) -> Result<Vec<Paper>> {
         Ok(call(|client| client.papers(ids))?
             .into_iter()
             .map(Into::into)
             .collect())
     }
 
-    pub(crate) fn search(&self, query: &str, opts: SearchOptions) -> Result<Vec<Paper>> {
+    pub(crate) fn search(query: &str, opts: SearchOptions) -> Result<Vec<Paper>> {
         let page = call(|client| client.search_page(query, 0, opts))?;
         Ok(page.papers.into_iter().map(Into::into).collect())
     }
 
-    pub(crate) fn announcements(&self, category: &str) -> Result<Vec<Announcement>> {
+    pub(crate) fn announcements(category: &str) -> Result<Vec<Announcement>> {
         let feed = call(|client| client.announcement_feed(category))?;
         Ok(feed.announcements.into_iter().map(Into::into).collect())
     }

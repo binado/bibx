@@ -295,7 +295,10 @@ mod tests {
 
     #[test]
     fn nothing_is_absent_without_entries() {
-        assert!(absent("@string{foo = {bar}}", &["yearr"]).is_empty());
+        assert_eq!(
+            absent("@string{foo = {bar}}", &["yearr"]).as_slice(),
+            [] as [String; 0]
+        );
     }
 
     /// The only field of a one-entry bibliography.

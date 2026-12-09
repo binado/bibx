@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
 
@@ -63,10 +64,10 @@ fn display_path(path: &[u8]) -> String {
 }
 
 pub(super) fn list_paths(paths: &[Vec<u8>]) -> String {
-    paths
-        .iter()
-        .map(|p| format!("\n  {}", display_path(p)))
-        .collect()
+    paths.iter().fold(String::new(), |mut out, path| {
+        let _ = write!(out, "\n  {}", display_path(path));
+        out
+    })
 }
 
 pub(super) fn scan(file: &File, member: Option<&[u8]>) -> Result<Selection> {

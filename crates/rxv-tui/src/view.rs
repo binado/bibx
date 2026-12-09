@@ -1,5 +1,7 @@
 //! Drawing an [`App`].
 
+use std::fmt::Write as _;
+
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
@@ -125,20 +127,20 @@ fn list(app: &App, frame: &mut Frame<'_>, area: Rect) {
     if app.loading {
         title.push_str(" · loading…");
     } else if app.query.is_some() {
-        title.push_str(&format!(" · {}", app.visible.len()));
+        let _ = write!(title, " · {}", app.visible.len());
     }
     if !app.filter.is_empty() {
         let in_tab = (0..app.result_count()).filter(|&i| app.in_tab(i)).count();
-        title.push_str(&format!(" of {in_tab} · /{}", app.filter));
+        let _ = write!(title, " of {in_tab} · /{}", app.filter);
     }
     frame.render_widget(Line::from(title), header);
 
     if app.visible.is_empty() {
         let hint = match () {
-            _ if app.loading => "",
-            _ if app.shows_announcements() && app.filter.is_empty() => "no announcements",
-            _ if app.result_count() == 0 => "no papers",
-            _ => "no matches",
+            () if app.loading => "",
+            () if app.shows_announcements() && app.filter.is_empty() => "no announcements",
+            () if app.result_count() == 0 => "no papers",
+            () => "no matches",
         };
         let [middle] = Layout::vertical([Constraint::Length(1)])
             .flex(Flex::Center)
@@ -204,6 +206,8 @@ fn badge(state: &DownloadState) -> Span<'static> {
     }
 }
 
+// Shown to one decimal; sizes past the f64 mantissa are not exact.
+#[allow(clippy::cast_precision_loss)]
 fn megabytes(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / 1e6)
 }
@@ -265,12 +269,12 @@ impl<'a> From<&'a Paper> for EntryDetail<'a> {
     fn from(paper: &'a Paper) -> Self {
         let mut tagline = format!("arXiv:{}", paper.id);
         if let Some(category) = &paper.primary_category {
-            tagline.push_str(&format!(" [{category}]"));
+            let _ = write!(tagline, " [{category}]");
         }
         let (published, updated) = (paper.published.date(), paper.updated.date());
-        tagline.push_str(&format!(" {published}"));
+        let _ = write!(tagline, " {published}");
         if updated != published {
-            tagline.push_str(&format!(", updated {updated}"));
+            let _ = write!(tagline, ", updated {updated}");
         }
         let fields = [
             ("Journal", paper.journal_ref.as_deref()),
@@ -294,9 +298,9 @@ impl<'a> From<&'a Announcement> for EntryDetail<'a> {
     fn from(entry: &'a Announcement) -> Self {
         let mut tagline = format!("arXiv:{}", entry.id);
         if !entry.categories.is_empty() {
-            tagline.push_str(&format!(" [{}]", entry.categories.join(", ")));
+            let _ = write!(tagline, " [{}]", entry.categories.join(", "));
         }
-        tagline.push_str(&format!(" ({})", entry.kind.as_str()));
+        let _ = write!(tagline, " ({})", entry.kind.as_str());
         Self {
             title: &entry.title,
             authors: &entry.authors,
@@ -364,6 +368,8 @@ fn command_palette(line: &str, selected: usize, frame: &mut Frame<'_>, bar: Rect
             ]))
         })
         .collect();
+    // A command list taller than a terminal row count cannot be drawn.
+    #[allow(clippy::cast_possible_truncation)]
     let height = (items.len() as u16 + 1).min(9).min(bar.y - frame.area().y);
     if items.is_empty() || height < 2 {
         return;
@@ -396,15 +402,16 @@ fn bar(app: &App, frame: &mut Frame<'_>, area: Rect) {
         .set_style(area, Style::new().white().bg(PALETTE_RED));
 
     let prompt = match &app.mode {
-        Mode::Normal => None,
+        Mode::Normal | Mode::ConfirmQuit => None,
         Mode::Filter => Some(format!("/{}", app.filter)),
         Mode::Command(line) => Some(format!(":{line}")),
-        Mode::ConfirmQuit => None,
     };
     let (queued, running) = app.download_counts();
     let mut left_area = area;
     if queued + running > 0 {
         let counts = Line::from(format!("↓ {queued} queued · {running} running ")).right_aligned();
+        // Capped by the area width, which already fits in `u16`.
+        #[allow(clippy::cast_possible_truncation)]
         let width = counts.width().min(usize::from(area.width)) as u16;
         left_area.width -= width;
         let right_area = Rect::new(left_area.right(), area.y, width, area.height);
@@ -421,7 +428,10 @@ fn bar(app: &App, frame: &mut Frame<'_>, area: Rect) {
         (Some(prompt), _) => {
             let cursor = 1 + app.prompt_cursor;
             let (visible, column) = prompt_window(&prompt, cursor, usize::from(left_area.width));
-            frame.set_cursor_position((left_area.x + column as u16, left_area.y));
+            // The window width is the area width, which fits in `u16`.
+            #[allow(clippy::cast_possible_truncation)]
+            let column = column as u16;
+            frame.set_cursor_position((left_area.x + column, left_area.y));
             frame.render_widget(Line::from(visible), left_area);
             return;
         }
@@ -542,12 +552,12 @@ mod tests {
                 assert_eq!(backend.buffer()[(26, 0)].bg, CORNELL_RED);
                 insta::assert_snapshot!(backend);
             }
-            assert!(
+            assert_eq!(
                 update(
                     &mut app,
                     Msg::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE))
-                )
-                .is_empty()
+                ),
+                []
             );
         }
         assert_eq!(app.tab, AnnouncementTab::Regular);

@@ -5,7 +5,7 @@ use bibx_core::ops::check::{Diagnostic, DiagnosticKind, check};
 
 use super::{FileArgs, load_quiet};
 
-pub(crate) fn run(args: FileArgs) -> anyhow::Result<ExitCode> {
+pub(crate) fn run(args: &FileArgs) -> anyhow::Result<ExitCode> {
     let file = load_quiet(&args.target()?)?;
     Ok(report(&file.path, &check(&file)))
 }

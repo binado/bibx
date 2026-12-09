@@ -50,7 +50,7 @@ pub fn run(args: ViewArgs) -> anyhow::Result<()> {
     if args.interactive.requested() {
         return interactive::run(Some(Query::Papers(args.ids)));
     }
-    let papers = crate::service::LocalMetadata.papers(&args.ids)?;
+    let papers = crate::service::LocalMetadata::papers(&args.ids)?;
     let out = if args.json {
         let json = match papers.as_slice() {
             [paper] => serde_json::to_string_pretty(paper)?,
