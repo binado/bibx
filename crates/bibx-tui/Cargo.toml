@@ -21,3 +21,6 @@ url.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 arboard.workspace = true
+
+[lints]
+workspace = true

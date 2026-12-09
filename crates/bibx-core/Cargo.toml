@@ -38,3 +38,6 @@ url.workspace = true
 [[test]]
 name = "inspire"
 required-features = ["inspire", "testing"]
+
+[lints]
+workspace = true

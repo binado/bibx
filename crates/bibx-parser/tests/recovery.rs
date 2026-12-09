@@ -9,7 +9,7 @@ fn keys<'a>(bib: &Bib<'a>) -> Vec<&'a str> {
     bib.entries().map(|e| e.key.value).collect()
 }
 
-fn joined(src: &str, bib: &Bib) -> String {
+fn joined(src: &str, bib: &Bib<'_>) -> String {
     bib.items.iter().map(|i| i.span().text(src)).collect()
 }
 

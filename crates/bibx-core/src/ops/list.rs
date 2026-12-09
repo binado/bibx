@@ -173,7 +173,7 @@ fn collapse_ws(s: &str) -> String {
 /// The entries of `bib` as rows carrying the bib fields among `columns` (every row has its
 /// key and type anyway). A field sorts by its [decoded](Value::decoded) value. The sort is
 /// stable.
-pub fn list(src: &str, bib: &Bib, sort: Option<&Column>, columns: &[Column]) -> Vec<Row> {
+pub fn list(src: &str, bib: &Bib<'_>, sort: Option<&Column>, columns: &[Column]) -> Vec<Row> {
     let mut rows: Vec<(Sortable, Row)> = bib
         .entries()
         .map(|entry| {
@@ -214,7 +214,7 @@ pub fn list(src: &str, bib: &Bib, sort: Option<&Column>, columns: &[Column]) -> 
 /// without repeats. `key` and `type` are never reported, and a bibliography without entries
 /// reports nothing.
 pub fn absent_fields<'a>(
-    bib: &Bib,
+    bib: &Bib<'_>,
     columns: impl IntoIterator<Item = &'a Column>,
 ) -> Vec<&'a FieldName> {
     let mut absent = Vec::new();

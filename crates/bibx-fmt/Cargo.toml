@@ -13,3 +13,6 @@ include = ["src/**", "README.md", "LICENSE"]
 
 [dependencies]
 bibx-parser.workspace = true
+
+[lints]
+workspace = true

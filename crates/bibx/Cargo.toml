@@ -36,3 +36,6 @@ bibx-mdtest = { path = "../mdtest" }
 [[test]]
 name = "mdtest"
 harness = false
+
+[lints]
+workspace = true
