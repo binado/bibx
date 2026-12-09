@@ -48,7 +48,7 @@ impl Server {
     fn request(
         &self,
         method: &str,
-        params: Value,
+        params: &Value,
         timeout: Duration,
     ) -> reqwest::Result<reqwest::blocking::Response> {
         reqwest::blocking::Client::builder()
@@ -64,7 +64,7 @@ impl Server {
             .send()
     }
 
-    fn result(&self, method: &str, params: Value) -> Value {
+    fn result(&self, method: &str, params: &Value) -> Value {
         let response = self
             .request(method, params, Duration::from_secs(30))
             .unwrap()
@@ -75,12 +75,12 @@ impl Server {
         json["result"].take()
     }
 
-    fn call(&self, name: &str, arguments: Value) -> Value {
-        self.result("tools/call", json!({"name": name, "arguments": arguments}))
+    fn call(&self, name: &str, arguments: &Value) -> Value {
+        self.result("tools/call", &json!({"name": name, "arguments": arguments}))
     }
 
     /// The error body of a call that must fail.
-    fn error(&self, name: &str, arguments: Value) -> Value {
+    fn error(&self, name: &str, arguments: &Value) -> Value {
         let result = self.call(name, arguments);
         assert_eq!(result["isError"], true, "{result}");
         result["structuredContent"].clone()
@@ -109,7 +109,7 @@ fn wait_for<T>(mut condition: impl FnMut() -> Option<T>) -> T {
 fn publishes_argument_limits_and_defaults() {
     let upstream = MockServer::start(Vec::new());
     let server = Server::start(&upstream.url);
-    let tools = server.result("tools/list", json!({}));
+    let tools = server.result("tools/list", &json!({}));
     let schema = |name: &str| {
         tools["tools"]
             .as_array()
@@ -146,11 +146,11 @@ fn rejects_bad_arguments_without_asking_arxiv() {
         ("list_announcements", json!({"category": "cs/LG"})),
         ("get_paper_pdf", json!({"id": "invalid"})),
     ] {
-        let error = server.error(name, arguments.clone());
+        let error = server.error(name, &arguments);
         assert_eq!(error["code"], "invalid_input", "{name} {arguments}");
     }
 
-    let misspelled = server.call("search_papers", json!({"q": "x", "sortBy": "updated"}));
+    let misspelled = server.call("search_papers", &json!({"q": "x", "sortBy": "updated"}));
     assert_eq!(misspelled["isError"], true);
     assert!(misspelled.to_string().contains("unknown field `sortBy`"));
 
@@ -171,13 +171,13 @@ fn returns_search_results_and_papers() {
     ]);
     let server = Server::start(&upstream.url);
 
-    let search = server.call("search_papers", json!({"q": "all:gravity"}));
+    let search = server.call("search_papers", &json!({"q": "all:gravity"}));
     let found = &search["structuredContent"]["papers"];
     assert_eq!(found.as_array().unwrap().len(), 1, "{search}");
 
     let result = server.call(
         "get_papers",
-        json!({"ids": ["hep-th/9711200", "arxiv.org/abs/hep-th/9711200v3"]}),
+        &json!({"ids": ["hep-th/9711200", "arxiv.org/abs/hep-th/9711200v3"]}),
     );
     let papers = &result["structuredContent"]["papers"];
     assert_eq!(papers.as_array().unwrap().len(), 2, "{result}");
@@ -195,7 +195,7 @@ fn saves_downloads_to_the_runtime_downloads_dir_and_reuses_them() {
     let server = Server::start(&upstream.url);
     let result = server.call(
         "get_paper_pdf",
-        json!({"id": "https://arxiv.org/abs/hep-th/9711200v3"}),
+        &json!({"id": "https://arxiv.org/abs/hep-th/9711200v3"}),
     );
     let saved = &result["structuredContent"];
     let path = server
@@ -212,7 +212,7 @@ fn saves_downloads_to_the_runtime_downloads_dir_and_reuses_them() {
     );
     assert_eq!(fs::read(&path).unwrap(), PDF);
 
-    let again = server.call("get_paper_pdf", json!({"id": "hep-th/9711200v3"}));
+    let again = server.call("get_paper_pdf", &json!({"id": "hep-th/9711200v3"}));
     assert_eq!(again["structuredContent"], *saved, "{again}");
     assert_eq!(upstream.requests().len(), 1);
 }
@@ -233,8 +233,8 @@ fn keeps_a_rendered_pdf_and_a_pdf_only_source_as_separate_files() {
     ]);
     let server = Server::start(&upstream.url);
 
-    let pdf = server.call("get_paper_pdf", json!({"id": "2601.00010"}));
-    let source = server.call("get_paper_source", json!({"id": "2601.00010"}));
+    let pdf = server.call("get_paper_pdf", &json!({"id": "2601.00010"}));
+    let source = server.call("get_paper_source", &json!({"id": "2601.00010"}));
     let pdf_path = server
         .directory
         .join("downloads")
@@ -263,7 +263,7 @@ fn keeps_a_rendered_pdf_and_a_pdf_only_source_as_separate_files() {
     assert_eq!(fs::read(&pdf_path).unwrap(), RENDERED);
     assert_eq!(fs::read(&source_path).unwrap(), SUBMITTED);
 
-    let again = server.call("get_paper_source", json!({"id": "2601.00010"}));
+    let again = server.call("get_paper_source", &json!({"id": "2601.00010"}));
     assert_eq!(again["structuredContent"], *saved_source, "{again}");
     let requests = upstream.requests();
     let count = |target: &str| {
@@ -296,7 +296,7 @@ fn reports_failed_downloads_with_a_code_and_the_arxiv_url() {
         ("get_paper_pdf", "pdf", "2601.00002", "unexpected_content"),
         ("get_paper_pdf", "pdf", "2601.00003", "too_large"),
     ] {
-        let error = server.error(name, json!({"id": id}));
+        let error = server.error(name, &json!({"id": id}));
         assert_eq!(error["code"], code, "{error}");
         let message = error["message"].as_str().unwrap();
         assert!(
@@ -339,7 +339,7 @@ fn does_not_fetch_for_a_caller_that_disconnected() {
     let server = Server::start(&format!("http://{}", upstream.local_addr().unwrap()));
     let download = |id: &str, timeout| {
         let params = json!({"name": "get_paper_pdf", "arguments": {"id": id}});
-        server.request("tools/call", params, timeout)
+        server.request("tools/call", &params, timeout)
     };
 
     std::thread::scope(|scope| {

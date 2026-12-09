@@ -22,7 +22,7 @@ pub struct FmtArgs {
     file: FileArgs,
 }
 
-pub(crate) fn run(args: FmtArgs) -> anyhow::Result<ExitCode> {
+pub(crate) fn run(args: &FmtArgs) -> anyhow::Result<ExitCode> {
     let file = load_quiet(&args.file.target()?)?;
     let plan = match fmt(&file) {
         Ok(plan) => plan,

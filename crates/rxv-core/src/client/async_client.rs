@@ -75,7 +75,7 @@ impl AsyncArxiv {
         .await
     }
 
-    /// Fetch one batch of up to [crate::Arxiv::IDS_PER_REQUEST] IDs in upstream order.
+    /// Fetch one batch of up to [`crate::Arxiv::IDS_PER_REQUEST`] IDs in upstream order.
     pub async fn paper_batch(&self, ids: &[ArxivId]) -> Result<Vec<metadata::Paper>> {
         let Some(url) = self.urls.papers(ids)? else {
             return Ok(Vec::new());

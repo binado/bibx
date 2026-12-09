@@ -133,12 +133,11 @@ pub(crate) fn parse(line: &str) -> Result<Invocation, String> {
     let usage = || format!("usage: {name}{}", command.arguments());
     let query = match command {
         Command::Run(action) if rest.is_empty() => return Ok(Invocation::Action(*action)),
-        Command::Run(_) => return Err(usage()),
         Command::Search if !rest.is_empty() => Query::Search {
             query: rest.into(),
             opts: SearchOptions::default(),
         },
-        Command::Search => return Err(usage()),
+        Command::Run(_) | Command::Search => return Err(usage()),
         Command::Feed => {
             let mut args = rest.split_whitespace();
             let category = args

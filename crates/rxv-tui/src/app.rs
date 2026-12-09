@@ -240,6 +240,10 @@ impl App {
     pub fn scroll_detail(&mut self, lines: i32) {
         let max = view::detail_max_scroll(self);
         let scroll = (i32::from(self.detail_scroll) + lines).clamp(0, i32::from(max));
-        self.detail_scroll = scroll as u16;
+        // Clamped to the panel height, which fits in `u16`.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        {
+            self.detail_scroll = scroll as u16;
+        }
     }
 }

@@ -33,7 +33,7 @@ use crate::commands::show::ShowArgs;
 #[derive(Debug, Parser)]
 #[command(name = "bibx", version, about, args_conflicts_with_subcommands = true)]
 pub struct Cli {
-    /// BibTeX file to browse. Defaults to BIBX_FILE or the only *.bib in the current directory.
+    /// BibTeX file to browse. Defaults to `BIBX_FILE` or the only *.bib in the current directory.
     #[arg(short, long, value_name = "FILE")]
     pub file: Option<PathBuf>,
 

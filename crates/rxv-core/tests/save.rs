@@ -20,11 +20,11 @@ fn pdf_server() -> MockServer {
     )])
 }
 
-fn save(server: &MockServer, dest: Destination, overwrite: Overwrite) -> Result<PathBuf, Error> {
+fn save(server: &MockServer, dest: &Destination, overwrite: Overwrite) -> Result<PathBuf, Error> {
     Arxiv::with_base_url(&server.url).save(
         &id("2005.12345"),
         Artifact::Pdf,
-        &dest,
+        dest,
         overwrite,
         |_| ControlFlow::Continue(()),
     )
@@ -45,7 +45,7 @@ fn saves_into_a_directory_under_the_id() {
     let dir = tempfile::tempdir().unwrap();
     let path = save(
         &server,
-        Destination::Dir(dir.path().into()),
+        &Destination::Dir(dir.path().into()),
         Overwrite::Never,
     )
     .unwrap();
@@ -59,7 +59,7 @@ fn saves_to_a_named_file() {
     let server = pdf_server();
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("paper.pdf");
-    let path = save(&server, Destination::File(file.clone()), Overwrite::Never).unwrap();
+    let path = save(&server, &Destination::File(file.clone()), Overwrite::Never).unwrap();
     assert_eq!(path, file);
     assert_eq!(fs::read(&path).unwrap(), PDF);
 }
@@ -93,7 +93,7 @@ fn refuses_a_known_existing_file_before_any_request() {
     fs::write(&existing, "old").unwrap();
     let err = save(
         &server,
-        Destination::Dir(dir.path().into()),
+        &Destination::Dir(dir.path().into()),
         Overwrite::Never,
     )
     .unwrap_err();
@@ -113,7 +113,7 @@ fn replaces_only_when_asked() {
     fs::write(&existing, "old").unwrap();
     save(
         &server,
-        Destination::Dir(dir.path().into()),
+        &Destination::Dir(dir.path().into()),
         Overwrite::Replace,
     )
     .unwrap();
@@ -156,7 +156,7 @@ fn reports_progress_and_cancels_without_leaving_files() {
         )
         .unwrap_err();
     assert!(matches!(err, Error::Cancelled), "{err}");
-    assert!(files(dir.path()).is_empty());
+    assert_eq!(files(dir.path()).as_slice(), [] as [String; 0]);
 }
 
 #[test]
@@ -165,12 +165,12 @@ fn a_missing_artifact_leaves_nothing_behind() {
     let dir = tempfile::tempdir().unwrap();
     let err = save(
         &server,
-        Destination::Dir(dir.path().into()),
+        &Destination::Dir(dir.path().into()),
         Overwrite::Never,
     )
     .unwrap_err();
     assert!(matches!(err, Error::NotFound(_)), "{err}");
-    assert!(files(dir.path()).is_empty());
+    assert_eq!(files(dir.path()).as_slice(), [] as [String; 0]);
 }
 
 #[test]
@@ -207,5 +207,5 @@ fn a_stalled_download_times_out_and_leaves_nothing() {
         .unwrap_err();
     assert!(matches!(err, Error::Network(_)), "{err}");
     assert!(started.elapsed() < Duration::from_secs(2));
-    assert!(files(dir.path()).is_empty());
+    assert_eq!(files(dir.path()).as_slice(), [] as [String; 0]);
 }

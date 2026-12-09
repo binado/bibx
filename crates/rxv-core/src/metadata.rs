@@ -241,7 +241,10 @@ pub fn resolve_papers(ids: &[ArxivId], entries: &[Paper]) -> Result<Vec<Paper>> 
 pub(crate) fn feed_timestamp(
     date: FixedDateTime,
 ) -> std::result::Result<ZonedDateTime, jiff::Error> {
-    let instant = Timestamp::new(date.timestamp(), date.timestamp_subsec_nanos() as i32)?;
+    // Subsecond nanos are in `0..1_000_000_000`, which fits in `i32`.
+    #[allow(clippy::cast_possible_wrap)]
+    let nanos = date.timestamp_subsec_nanos() as i32;
+    let instant = Timestamp::new(date.timestamp(), nanos)?;
     let offset = Offset::from_seconds(date.offset().local_minus_utc())?;
     Ok(instant.to_zoned_datetime(offset.to_time_zone()))
 }
@@ -258,7 +261,7 @@ fn parse_date<E: serde::de::Error>(value: &str) -> std::result::Result<ZonedDate
 }
 
 pub(crate) mod date {
-    use super::*;
+    use super::{Deserialize, Deserializer, Offset, Serializer, ZonedDateTime, parse_date};
 
     pub(crate) fn serialize<S: Serializer>(
         date: &ZonedDateTime,
@@ -280,11 +283,15 @@ pub(crate) mod date {
 }
 
 mod optional_date {
-    use super::*;
+    use super::{
+        Deserialize, Deserializer, Serialize, Serializer, ZonedDateTime, date, parse_date,
+    };
 
     #[derive(Serialize)]
     struct Date<'a>(#[serde(serialize_with = "date::serialize")] &'a ZonedDateTime);
 
+    // serde's `serialize_with` passes `&Option<T>`, not `Option<&T>`.
+    #[allow(clippy::ref_option)]
     pub(super) fn serialize<S: Serializer>(
         value: &Option<ZonedDateTime>,
         serializer: S,

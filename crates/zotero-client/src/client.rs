@@ -63,6 +63,7 @@ impl Client {
 
     /// Limit the size of PDFs downloaded by `attach_pdf_from_url` and
     /// `resume_pdf_from_url`. The default is [`DEFAULT_MAX_PDF_BYTES`].
+    #[must_use]
     pub fn with_max_pdf_bytes(mut self, limit: u64) -> Self {
         self.max_pdf_bytes = limit;
         self
@@ -93,6 +94,11 @@ impl Client {
     }
 
     fn write_once(&mut self, build: impl Fn() -> RequestBuilder) -> Result<Response, Error> {
+        #[derive(Deserialize)]
+        struct Authorization {
+            key: String,
+            remember: bool,
+        }
         if self.server_id.is_none() {
             let response = checked(self.get(self.base.clone()).send()?)?;
             self.server_id = Some(response.headers().get("Zotero-Server-ID").cloned().ok_or(
@@ -119,11 +125,6 @@ impl Client {
             }
             self.key_rejected = true;
         }
-        #[derive(Deserialize)]
-        struct Authorization {
-            key: String,
-            remember: bool,
-        }
         let auth: Authorization = checked(
             self.http
                 .post(self.base.join("local/authorize")?)
@@ -149,10 +150,10 @@ pub(crate) fn checked(response: Response) -> Result<Response, Error> {
     } else {
         Err(Error::Server {
             status,
-            message: response
-                .text()
-                .map(|t| t.trim().to_owned())
-                .unwrap_or_else(|e| format!("<unreadable response body: {e}>")),
+            message: response.text().map_or_else(
+                |e| format!("<unreadable response body: {e}>"),
+                |t| t.trim().to_owned(),
+            ),
         })
     }
 }

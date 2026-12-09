@@ -96,7 +96,7 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Effect> {
         Msg::Bibtex { id, result } => match result {
             Ok(entry) => {
                 app.bibtex.insert(id.clone(), entry.clone());
-                copy(app, entry, format!("BibTeX for {id}"))
+                copy(app, entry, &format!("BibTeX for {id}"))
             }
             Err(err) => {
                 app.status = Some(Status::Error(format!("{err:#}")));
@@ -144,6 +144,8 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Effect> {
     }
 }
 
+// Key handling is one match over every action; splitting it would scatter the transitions.
+#[allow(clippy::too_many_lines)]
 pub(crate) fn act(app: &mut App, action: Action) -> Vec<Effect> {
     match action {
         Action::None => {}
@@ -225,13 +227,14 @@ pub(crate) fn act(app: &mut App, action: Action) -> Vec<Effect> {
         }
         Action::CopyId => {
             if let Some(id) = app.selected_id() {
-                return copy(app, id.to_string(), id.to_string());
+                let shown = id.to_string();
+                return copy(app, shown.clone(), &shown);
             }
         }
         Action::CopyBibtex => {
             if let Some(id) = app.selected_id() {
                 if let Some(entry) = app.bibtex.get(&id) {
-                    return copy(app, entry.clone(), format!("BibTeX for {id}"));
+                    return copy(app, entry.clone(), &format!("BibTeX for {id}"));
                 }
                 app.status = Some(Status::Info(format!("fetching BibTeX for {id}…")));
                 return vec![Effect::FetchBibtex(id)];
@@ -335,7 +338,7 @@ fn exists(path: &std::path::Path) -> String {
     )
 }
 
-fn copy(app: &mut App, text: String, what: String) -> Vec<Effect> {
+fn copy(app: &mut App, text: String, what: &str) -> Vec<Effect> {
     app.status = Some(Status::Info(format!("copied {what}")));
     vec![Effect::Copy(text)]
 }
@@ -444,7 +447,7 @@ pub(crate) mod tests {
             result: Ok(QueryResult::Papers(three())),
         };
         update(&mut app, stale);
-        assert!(app.result_count() == 0);
+        assert_eq!(app.result_count(), 0);
         assert!(app.loading);
         let latest = Msg::Listed {
             seq: 2,
@@ -529,7 +532,10 @@ pub(crate) mod tests {
         long.summary = "word ".repeat(2000);
         let mut app = app_with(vec![long, paper("2601.00002", "Short")]);
         act(&mut app, Action::HalfPageDown);
-        assert_eq!(app.detail_scroll, half_page(&app) as u16);
+        // The half-page height is a terminal row count, which fits in `u16`.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let half = half_page(&app) as u16;
+        assert_eq!(app.detail_scroll, half);
         act(&mut app, Action::HalfPageUp);
         act(&mut app, Action::HalfPageUp);
         assert_eq!(app.detail_scroll, 0);
@@ -636,7 +642,7 @@ pub(crate) mod tests {
         let mut app = app_with(three());
         act(&mut app, Action::StartCommand);
         type_in(&mut app, "feed");
-        assert!(act(&mut app, Action::Submit).is_empty());
+        assert_eq!(act(&mut app, Action::Submit), []);
         assert_eq!(
             app.status,
             Some(Status::Error("usage: feed <category>".into()))
@@ -655,7 +661,7 @@ pub(crate) mod tests {
             act(&mut app, Action::OpenWeb),
             [Effect::OpenUrl("https://arxiv.org/abs/2601.00001v1".into())]
         );
-        assert!(act(&mut App::default(), Action::CopyId).is_empty());
+        assert_eq!(act(&mut App::default(), Action::CopyId), []);
     }
 
     #[test]
@@ -693,9 +699,9 @@ pub(crate) mod tests {
             act(&mut app, Action::Download),
             [Effect::Download(id.clone(), Overwrite::Never)]
         );
-        assert!(act(&mut app, Action::Download).is_empty());
+        assert_eq!(act(&mut app, Action::Download), []);
         finish(&mut app, Ok("2601.00001v1.pdf".into()));
-        assert!(act(&mut app, Action::Download).is_empty());
+        assert_eq!(act(&mut app, Action::Download), []);
         assert_eq!(
             app.status,
             Some(Status::Info("saved as 2601.00001v1.pdf".into()))
@@ -707,18 +713,18 @@ pub(crate) mod tests {
         let mut app = app_with(three());
         let id = app.selected_id().unwrap();
         let replace = [Effect::Download(id.clone(), Overwrite::Replace)];
-        assert!(act(&mut app, Action::Redownload).is_empty());
+        assert_eq!(act(&mut app, Action::Redownload), []);
         act(&mut app, Action::Download);
-        assert!(act(&mut app, Action::Redownload).is_empty(), "queued");
+        assert_eq!(act(&mut app, Action::Redownload), [], "queued");
         finish(&mut app, Err(Error::Exists("x.pdf".into())));
-        assert!(act(&mut app, Action::Download).is_empty());
+        assert_eq!(act(&mut app, Action::Download), []);
         assert_eq!(act(&mut app, Action::Redownload), replace);
         finish(&mut app, Err(Error::Http(500)));
         assert_eq!(act(&mut app, Action::Redownload), replace);
         finish(&mut app, Ok("x.pdf".into()));
-        assert!(act(&mut app, Action::Redownload).is_empty(), "done");
+        assert_eq!(act(&mut app, Action::Redownload), [], "done");
         finish(&mut app, Err(Error::Cancelled));
-        assert!(act(&mut app, Action::Redownload).is_empty(), "cancelled");
+        assert_eq!(act(&mut app, Action::Redownload), [], "cancelled");
     }
 
     #[test]
@@ -726,7 +732,7 @@ pub(crate) mod tests {
         let mut app = app_with(three());
         assert_eq!(act(&mut app, Action::Quit), [Effect::Quit]);
         act(&mut app, Action::Download);
-        assert!(act(&mut app, Action::Quit).is_empty());
+        assert_eq!(act(&mut app, Action::Quit), []);
         assert_eq!(app.mode, Mode::ConfirmQuit);
         act(&mut app, Action::Cancel);
         assert_eq!(app.mode, Mode::Normal);

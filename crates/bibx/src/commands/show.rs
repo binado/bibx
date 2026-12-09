@@ -23,7 +23,7 @@ pub struct ShowArgs {
     file: FileArgs,
 }
 
-pub fn run(args: ShowArgs) -> anyhow::Result<()> {
+pub fn run(args: &ShowArgs) -> anyhow::Result<()> {
     let id = Identifier::from_arg(&args.id)?;
     let file = load(&args.file.target()?)?;
     write_stdout("show", show(&file, &id)?)

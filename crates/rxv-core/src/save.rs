@@ -84,14 +84,13 @@ impl Arxiv {
         let (total, body) = self.fetch(id, artifact)?;
         copy(body, total, &mut tmp, &mut progress)?;
 
-        let path = match known {
-            Some(path) => path,
-            None => {
-                let ext = artifact::extension(&head(tmp.path())?);
-                let path = dir.join(format!("{}.{ext}", id.file_stem()));
-                refuse_existing(&path, overwrite)?;
-                path
-            }
+        let path = if let Some(path) = known {
+            path
+        } else {
+            let ext = artifact::extension(&head(tmp.path())?);
+            let path = dir.join(format!("{}.{ext}", id.file_stem()));
+            refuse_existing(&path, overwrite)?;
+            path
         };
         let persisted = match overwrite {
             Overwrite::Never => tmp.persist_noclobber(&path),

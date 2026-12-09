@@ -1,3 +1,8 @@
+// `tool_router` emits an async trait method that returns without awaiting.
+// The lint is newer than the 1.88 MSRV, so the name is unknown there.
+#![allow(unknown_lints)]
+#![allow(clippy::unused_async_trait_impl)]
+
 use std::{
     fs,
     io::Write,
@@ -99,6 +104,10 @@ impl ArxivTools {
         context: RequestContext<RoleServer>,
     ) -> CallToolResult {
         unless_cancelled(context, async {
+            #[derive(Serialize)]
+            struct Papers {
+                papers: Vec<rxv_core::metadata::Paper>,
+            }
             let max = Arxiv::IDS_PER_REQUEST;
             if !(1..=max).contains(&params.ids.len()) {
                 return Err(ApiError::invalid_input(format!(
@@ -111,10 +120,6 @@ impl ArxivTools {
                 .iter()
                 .map(|id| id.parse())
                 .collect::<rxv_core::Result<Vec<_>>>()?;
-            #[derive(Serialize)]
-            struct Papers {
-                papers: Vec<rxv_core::metadata::Paper>,
-            }
             let papers = get_papers(&self.scheduler, &ids).await?;
             structured(Papers { papers })
         })
@@ -201,7 +206,7 @@ struct SavedFile {
 
 fn saved_file(path: &Path, url: String) -> Result<SavedFile, ApiError> {
     let size_bytes = fs::metadata(path)
-        .map_err(|error| save_error(path, error))?
+        .map_err(|error| save_error(path, &error))?
         .len();
     // Saved downloads hold only PDF or gzip bytes.
     let mime_type = if path.extension().is_some_and(|ext| ext == "pdf") {
@@ -240,18 +245,18 @@ fn existing_file(downloads: &Path, id: &ArxivId, artifact: Artifact) -> Option<P
 /// Writes through a temporary file in the same directory, so a failed write
 /// leaves nothing behind. A file saved by a concurrent call is reused.
 fn save_file(dir: &Path, path: &Path, bytes: &[u8]) -> Result<(), ApiError> {
-    fs::create_dir_all(dir).map_err(|error| save_error(dir, error))?;
-    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|error| save_error(dir, error))?;
+    fs::create_dir_all(dir).map_err(|error| save_error(dir, &error))?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|error| save_error(dir, &error))?;
     tmp.write_all(bytes)
-        .map_err(|error| save_error(tmp.path(), error))?;
+        .map_err(|error| save_error(tmp.path(), &error))?;
     match tmp.persist_noclobber(path) {
         Ok(_) => Ok(()),
         Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
-        Err(error) => Err(save_error(path, error.error)),
+        Err(error) => Err(save_error(path, &error.error)),
     }
 }
 
-fn save_error(path: &Path, source: std::io::Error) -> ApiError {
+fn save_error(path: &Path, source: &std::io::Error) -> ApiError {
     use axum::http::StatusCode;
     ApiError::new(
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -270,18 +275,18 @@ async fn unless_cancelled(
         () = context.ct.cancelled() => {
             CallToolResult::error(vec![ContentBlock::text("the request was cancelled")])
         }
-        result = work => result.unwrap_or_else(tool_error),
+        result = work => result.unwrap_or_else(|error| tool_error(&error)),
     }
 }
 
 fn structured(value: impl Serialize) -> Result<CallToolResult, ApiError> {
     serde_json::to_value(value)
         .map(CallToolResult::structured)
-        .map_err(ApiError::unserializable)
+        .map_err(|error| ApiError::unserializable(&error))
 }
 
 /// The same error body as the JSON API's.
-fn tool_error(error: ApiError) -> CallToolResult {
+fn tool_error(error: &ApiError) -> CallToolResult {
     CallToolResult::structured_error(json!({
         "code": error.body.code,
         "message": error.body.message,

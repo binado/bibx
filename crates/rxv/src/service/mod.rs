@@ -3,6 +3,7 @@ mod local_metadata;
 mod mcp;
 mod termination;
 
+use std::fmt::Write as _;
 use std::{
     io,
     net::{Ipv4Addr, SocketAddr},
@@ -97,7 +98,7 @@ fn print_running() -> anyhow::Result<()> {
 /// Serve arXiv over authenticated local JSON and MCP endpoints.
 ///
 /// The server publishes its address and token in a user-private server.json file.
-/// Set RXV_RUNTIME_DIR to choose its directory. A server started on demand writes
+/// Set `RXV_RUNTIME_DIR` to choose its directory. A server started on demand writes
 /// its errors to server.log in that directory, and exits after 5 idle minutes. A
 /// server run in the foreground stays up.
 ///
@@ -107,7 +108,7 @@ fn print_running() -> anyhow::Result<()> {
 ///
 /// An interrupt, termination or hangup signal stops the server once open
 /// connections finish. A second one stops it without waiting.
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Copy, Args)]
 pub(crate) struct ServeArgs {
     #[arg(long, hide = true)]
     background_child: bool,
@@ -436,7 +437,7 @@ impl ApiError {
         )
     }
 
-    fn unserializable(error: serde_json::Error) -> Self {
+    fn unserializable(error: &serde_json::Error) -> Self {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal_error",
@@ -484,7 +485,7 @@ impl ApiError {
         let mut message = error.to_string();
         let mut source = std::error::Error::source(error);
         while let Some(cause) = source {
-            message.push_str(&format!(": {cause}"));
+            let _ = write!(message, ": {cause}");
             source = cause.source();
         }
         Self::new(status, code, message)

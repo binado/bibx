@@ -60,7 +60,7 @@ fn theirs(raw: &RawBibliography<'_>) -> Vec<Flat> {
                         .v
                         .iter()
                         .map(|c| match &c.v {
-                            RawChunk::Normal(t) => t.to_string(),
+                            RawChunk::Normal(t) => (*t).to_string(),
                             // Their macro values include trailing whitespace.
                             RawChunk::Abbreviation(t) => format!("${}", t.trim_end()),
                         })

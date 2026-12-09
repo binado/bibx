@@ -34,6 +34,7 @@ impl Reply {
         }
     }
 
+    #[must_use]
     pub fn header(mut self, name: &'static str, value: impl Into<String>) -> Reply {
         self.headers.push((name, value.into()));
         self
@@ -130,11 +131,10 @@ fn handle(
             headers.push((k.trim().to_ascii_lowercase(), v.trim().to_string()));
         }
     }
-    let reply = routes
-        .iter()
-        .find(|(t, _)| *t == target)
-        .map(|(_, r)| r.clone())
-        .unwrap_or_else(|| Reply::status(404, "no such route"));
+    let reply = routes.iter().find(|(t, _)| *t == target).map_or_else(
+        || Reply::status(404, "no such route"),
+        |(_, reply)| reply.clone(),
+    );
     if let Ok(mut all) = requests.lock() {
         all.push(Request { target, headers });
     }

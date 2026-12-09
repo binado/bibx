@@ -32,7 +32,7 @@ pub fn run(args: FeedArgs) -> anyhow::Result<()> {
             category: args.category,
         }));
     }
-    let announcements = crate::service::LocalMetadata.announcements(&args.category)?;
+    let announcements = crate::service::LocalMetadata::announcements(&args.category)?;
     write_list(
         &announcements,
         args.json,

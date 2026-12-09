@@ -45,6 +45,8 @@ struct Job {
 }
 
 impl Downloads {
+    // Workers clone these handles. Taking references would change this public signature.
+    #[allow(clippy::needless_pass_by_value)]
     pub fn start(arxiv: Arc<Arxiv>, dir: PathBuf, inbox: Inbox) -> Self {
         let shared = Arc::new(Shared {
             queue: Mutex::default(),
@@ -91,7 +93,7 @@ impl Shared {
     fn lock(&self) -> MutexGuard<'_, Queue> {
         self.queue
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -134,7 +136,7 @@ impl Worker {
                         .shared
                         .wake
                         .wait_timeout(queue, until - now)
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .0;
                     continue;
                 }
@@ -147,7 +149,7 @@ impl Worker {
                 .shared
                 .wake
                 .wait(queue)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
 

@@ -68,7 +68,7 @@ fn missing_equals_is_reported_and_neighbours_survive() {
     let (span, error) = bib.errors().next().unwrap();
     assert_eq!(error.kind, ParseErrorKind::ExpectedEquals);
     assert!(span.text(&src).starts_with("@article{bad,"));
-    assert_eq!(&src[error.offset..error.offset + 1], "{");
+    assert_eq!(&src[error.offset..=error.offset], "{");
 }
 
 #[test]

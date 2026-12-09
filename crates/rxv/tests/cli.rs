@@ -1,5 +1,6 @@
 //! End-to-end tests with a mock arXiv server.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -158,7 +159,7 @@ fn get_reports_missing_artifacts_and_leaves_nothing_behind() {
         .assert()
         .code(1)
         .stderr("error: arXiv has no source for 2005.12345\n");
-    assert!(files(dir.path()).is_empty());
+    assert_eq!(files(dir.path()).as_slice(), [] as [String; 0]);
 }
 
 #[test]
@@ -232,9 +233,10 @@ fn view_json_has_every_field() {
 
 #[test]
 fn view_abridges_long_author_lists_and_skips_missing_fields() {
-    let authors: String = (1..=12)
-        .map(|i| format!("<author><name>Author {i}</name></author>"))
-        .collect();
+    let authors = (1..=12).fold(String::new(), |mut out, i| {
+        let _ = write!(out, "<author><name>Author {i}</name></author>");
+        out
+    });
     let feed = format!(
         r#"<feed xmlns="http://www.w3.org/2005/Atom"><entry>
         <id>http://arxiv.org/abs/1602.03837v1</id>
@@ -536,6 +538,8 @@ fn concurrent_startup_recovers_stale_discovery_and_shares_a_feed_fetch() {
 }
 
 #[test]
+// One daemon session covering the JSON API and MCP together.
+#[allow(clippy::too_many_lines)]
 fn serves_json_and_mcp_from_the_same_daemon() {
     let paper = MALDACENA
         .replace("</name>", "</name><arxiv:affiliation xmlns:arxiv=\"http://arxiv.org/schemas/atom\">IAS</arxiv:affiliation>")
@@ -881,9 +885,9 @@ fn serve_cancels_a_stalled_upstream_on_shutdown() {
 }
 
 fn private_runtime(dir: &Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
     let runtime = dir.join(".server");
     fs::create_dir(&runtime).unwrap();
-    use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
     runtime
 }

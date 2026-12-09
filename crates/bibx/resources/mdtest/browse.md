@@ -25,7 +25,7 @@ Commands:
   help    Print this message or the help of the given subcommand(s)
 
 Options:
-  -f, --file <FILE>  BibTeX file to browse. Defaults to BIBX_FILE or the only *.bib in the current directory
+  -f, --file <FILE>  BibTeX file to browse. Defaults to `BIBX_FILE` or the only *.bib in the current directory
   -h, --help         Print help (see more with '--help')
   -V, --version      Print version
 ```

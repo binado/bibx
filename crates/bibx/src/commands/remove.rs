@@ -26,7 +26,7 @@ pub struct RemoveArgs {
     file: FileArgs,
 }
 
-pub fn run(args: RemoveArgs) -> anyhow::Result<()> {
+pub fn run(args: &RemoveArgs) -> anyhow::Result<()> {
     let id = Identifier::from_arg(&args.id)?;
     let target = args.file.target()?;
     let file = load(&target)?;
