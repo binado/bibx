@@ -209,3 +209,26 @@ fn a_stalled_download_times_out_and_leaves_nothing() {
     assert!(started.elapsed() < Duration::from_secs(2));
     assert_eq!(files(dir.path()).as_slice(), [] as [String; 0]);
 }
+
+#[test]
+fn refuses_to_replace_a_file_with_something_other_than_a_pdf() {
+    let server = MockServer::start(vec![(
+        "/pdf/2005.12345".into(),
+        Reply::bytes(200, "text/html", b"<html>maintenance</html>".to_vec()),
+    )]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("2005.12345.pdf");
+    fs::write(&path, PDF).unwrap();
+    let err = save(
+        &server,
+        &Destination::Dir(dir.path().into()),
+        Overwrite::Replace,
+    )
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "arXiv answered with something other than a PDF (content type: text/html)"
+    );
+    assert_eq!(fs::read(&path).unwrap(), PDF);
+    assert_eq!(files(dir.path()), ["2005.12345.pdf"]);
+}
