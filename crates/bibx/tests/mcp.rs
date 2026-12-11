@@ -1,4 +1,4 @@
-//! The MCP endpoint of `rxv serve` against a mock arXiv server.
+//! The MCP endpoint of `bibx serve` against a mock arXiv server.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 const MALDACENA: &str = include_str!("../../rxv-core/tests/fixtures/maldacena.xml");
 
-/// A running `rxv serve`, killed when dropped.
+/// A running `bibx serve`, killed when dropped.
 struct Server {
     child: Child,
     address: String,
@@ -24,10 +24,10 @@ impl Server {
     fn start(upstream: &str) -> Server {
         let runtime = tempfile::tempdir().unwrap();
         let directory = runtime.path().join(".server");
-        let child = Command::new(env!("CARGO_BIN_EXE_rxv"))
+        let child = Command::new(env!("CARGO_BIN_EXE_bibx"))
             .arg("serve")
             .env("RXV_ARXIV_TEST_URL", upstream)
-            .env("RXV_RUNTIME_DIR", &directory)
+            .env("BIBX_RUNTIME_DIR", &directory)
             .stderr(Stdio::null())
             .spawn()
             .unwrap();

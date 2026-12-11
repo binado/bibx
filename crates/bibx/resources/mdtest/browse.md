@@ -23,6 +23,7 @@ Commands:
   fmt     Print the file with each entry and `@string` on one field per line
   search  Search arXiv, or list a category's latest announcements with `--feed`
   get     Download a paper's PDF or source, extract its submitted bibliography, or show its metadata
+  serve   Serve arXiv over an authenticated local JSON API and MCP
   help    Print this message or the help of the given subcommand(s)
 
 Options:

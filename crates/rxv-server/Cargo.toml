@@ -1,0 +1,29 @@
+[package]
+name = "rxv-server"
+description = "Local arXiv JSON API and MCP server behind `bibx serve`"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["arxiv", "mcp", "server"]
+categories = ["science"]
+include = ["src/**", "README.md", "LICENSE"]
+
+[dependencies]
+anyhow.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+dirs = "6"
+fs2 = "0.4"
+getrandom = { version = "0.3", features = ["std"] }
+libc = "0.2"
+rmcp = { version = "3.12", default-features = false, features = ["macros", "server", "transport-streamable-http-server"] }
+rxv-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { version = "1", features = ["macros", "net", "rt", "signal", "sync", "time"] }
+
+[lints]
+workspace = true

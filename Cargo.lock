@@ -267,7 +267,9 @@ dependencies = [
  "datatest-stable",
  "flate2",
  "predicates",
+ "reqwest",
  "rxv-core",
+ "rxv-server",
  "rxv-tui",
  "serde",
  "serde_json",
@@ -2896,22 +2898,15 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
- "axum",
  "clap",
  "comfy-table 8.0.1",
  "flate2",
- "fs2",
- "getrandom 0.3.4",
  "insta",
- "libc",
- "reqwest",
- "rmcp",
  "rxv-core",
  "rxv-tui",
  "serde",
  "serde_json",
  "tempfile",
- "tokio",
 ]
 
 [[package]]
@@ -2919,16 +2914,32 @@ name = "rxv-core"
 version = "0.1.0"
 dependencies = [
  "atom_syndication",
- "dirs",
  "flate2",
  "jiff",
  "reqwest",
  "serde",
- "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "rxv-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "dirs",
+ "fs2",
+ "getrandom 0.3.4",
+ "libc",
+ "rmcp",
+ "rxv-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

@@ -13,7 +13,7 @@ use bibx_core::provider::Provider;
 use bibx_core::provider::inspire::Inspire;
 use crossterm::clipboard::CopyToClipboard;
 use crossterm::execute;
-use rxv_core::{Arxiv, ArxivId, Overwrite, Query, QueryResult, browser_command};
+use rxv_core::{Arxiv, ArxivId, Overwrite, Query, browser_command};
 
 use crate::download::Downloads;
 use crate::update::Msg;
@@ -38,16 +38,6 @@ pub enum Effect {
 
 /// Where messages for [`crate::update::update`] go. A terminal read error ends the browser.
 pub type Inbox = Sender<io::Result<Msg>>;
-
-pub type Fetcher = dyn FnMut(&Query) -> anyhow::Result<QueryResult> + Send;
-
-/// Where [`Effect::Fetch`] gets its results.
-pub enum Lists {
-    /// From arXiv, spaced along with the other requests to it.
-    Arxiv,
-    /// From a fetcher that does any spacing it needs.
-    Custom(Box<Fetcher>),
-}
 
 /// arXiv asks for this gap between requests.
 const REQUEST_GAP: Duration = Duration::from_secs(3);
@@ -81,9 +71,9 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    pub fn new(inbox: Inbox, lists: Lists) -> Self {
+    pub fn new(inbox: Inbox) -> Self {
         Self {
-            metadata: spawn_metadata_worker(inbox.clone(), lists),
+            metadata: spawn_metadata_worker(inbox.clone()),
             downloads: Downloads::start(Arc::new(Arxiv::new()), PathBuf::new(), inbox.clone()),
             inbox,
         }
@@ -155,7 +145,7 @@ enum Job {
 
 /// One thread runs list and BibTeX requests in order. It stops when the returned
 /// sender is dropped.
-fn spawn_metadata_worker(inbox: Inbox, mut lists: Lists) -> Sender<Job> {
+fn spawn_metadata_worker(inbox: Inbox) -> Sender<Job> {
     let (jobs, queue) = mpsc::channel();
     std::thread::spawn(move || {
         let arxiv = Arxiv::new();
@@ -165,10 +155,7 @@ fn spawn_metadata_worker(inbox: Inbox, mut lists: Lists) -> Sender<Job> {
             let msg = match job {
                 Job::List(seq, query) => Msg::Listed {
                     seq,
-                    result: match &mut lists {
-                        Lists::Arxiv => pacer.run(|| arxiv.list(&query)).map_err(Into::into),
-                        Lists::Custom(fetch) => fetch(&query),
-                    },
+                    result: pacer.run(|| arxiv.list(&query)).map_err(Into::into),
                 },
                 Job::Bibtex(id) => Msg::Bibtex {
                     result: bibtex(&id, &inspire, &arxiv, &mut pacer),

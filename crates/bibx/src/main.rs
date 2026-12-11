@@ -20,6 +20,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Some(Command::Fmt(args)) => return commands::fmt::run(&args),
         Some(Command::Search(args)) => commands::search::run(args),
         Some(Command::Get(args)) => commands::get::run(&args),
+        Some(Command::Serve) => commands::serve::run(),
     }?;
     Ok(ExitCode::SUCCESS)
 }

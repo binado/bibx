@@ -38,6 +38,7 @@ bibx-fmt = { path = "crates/bibx-fmt", version = "0.1.0" }
 bibx-core = { path = "crates/bibx-core", version = "0.1.0" }
 bibx-tui = { path = "crates/bibx-tui", version = "0.1.0" }
 rxv-core = { path = "crates/rxv-core", version = "0.1.0" }
+rxv-server = { path = "crates/rxv-server", version = "0.1.0" }
 rxv-tui = { path = "crates/rxv-tui", version = "0.1.0" }
 zotero-client = { path = "crates/zotero-client", version = "0.1.0" }
 
@@ -48,7 +49,7 @@ strip = true
 # Levels live here; CI and hooks still pass `-D warnings`.
 # Group priority -1 lets a more specific lint or `#[allow]` override the group.
 [workspace.lints.rust]
-# The libc::sigaction helper in rxv is the one `#[allow(unsafe_code)]`.
+# The libc::sigaction helper in rxv-server is the one `#[allow(unsafe_code)]`.
 unsafe_code = "deny"
 rust_2018_idioms = { level = "warn", priority = -1 }
 

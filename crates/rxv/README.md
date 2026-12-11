@@ -11,10 +11,6 @@ rxv view 2005.12345 --web         # open the abstract page in the browser
 rxv search 'cat:cs.LG AND ti:diffusion' --sort-by submitted
 rxv feed cs.LG                    # latest category announcements
 rxv feed cs.LG --json
-rxv server start                  # start the background server
-rxv server status                 # check readiness and find server.json
-rxv server stop                   # request graceful shutdown
-rxv serve                         # local JSON API and MCP over Streamable HTTP
 ```
 
 Run `rxv <command> --help` for options. See the [repository](https://github.com/binado/bibx) for details.

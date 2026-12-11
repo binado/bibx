@@ -7,6 +7,7 @@ pub mod list;
 mod papers;
 pub mod remove;
 pub mod search;
+pub mod serve;
 pub mod show;
 
 use std::io::{self, ErrorKind, IsTerminal, Read, Write};

@@ -17,11 +17,9 @@ testing = []
 
 [dependencies]
 atom_syndication.workspace = true
-dirs = "6"
 flate2.workspace = true
 jiff.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio = { version = "1", features = ["rt", "sync", "time"] }

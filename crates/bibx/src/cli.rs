@@ -80,4 +80,17 @@ pub enum Command {
     Fmt(FmtArgs),
     Search(SearchArgs),
     Get(GetArgs),
+    /// Serve arXiv over an authenticated local JSON API and MCP.
+    ///
+    /// The server listens on a new loopback address and publishes it with a new bearer
+    /// token in a user-private server.json, whose path is printed on stderr. Set
+    /// `BIBX_RUNTIME_DIR` to choose its directory. Only one server runs at a time.
+    ///
+    /// MCP clients use Streamable HTTP at /mcp with the same bearer token as the JSON API
+    /// at /v1. Requests with an Origin header, as browsers send, are refused. MCP downloads
+    /// are saved in a downloads directory beside server.json.
+    ///
+    /// An interrupt, termination or hangup signal stops the server once open connections
+    /// finish. A second one stops it without waiting.
+    Serve,
 }

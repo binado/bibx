@@ -40,6 +40,7 @@ bibx get hep-th/9711200v2 -t source -o papers/   # source as served (.tar.gz, .g
 bibx get 2005.12345 -t info             # title, authors, dates, abstract; --json for scripts
 bibx get 2501.01234v2 -t bib -o references.bib   # the submitted bibliography; --force to overwrite
 bibx get 2501.01234v2 -t bib --path tex/refs.bib | less
+bibx serve                              # local JSON API and MCP; see below
 ```
 
 For commands that work with a local bibliography, set the bib file with `-f/--file`, as in `bibx list -f refs.bib`. Without the flag, bibx uses `BIBX_FILE` if set. Leave it unset to discover the only `*.bib` in the current directory. Run `bibx --help` for browser shortcuts and `bibx <command> --help` for command options. The browser, `list`, `show`, `add` and `remove` skip malformed entries and report the count; `bibx check` shows where.
@@ -58,6 +59,42 @@ For commands that work with a local bibliography, set the bib file with `-f/--fi
 - `add` refuses a duplicate key (case-insensitive), or a paper whose eprint or DOI is already in the file (`--allow-duplicate` overrides the latter); an ambiguous match is refused too, each with its own exit code
 - `add` creates a missing file named by `-f` or `BIBX_FILE`; it fetches before reading the file and refuses to write if the file changed or appeared meanwhile
 - Lossless parser with spans and per-entry error recovery (`bibx-parser`)
+
+### Local server
+
+`bibx serve` runs a local JSON API and MCP server in the foreground, on a new loopback address with a new bearer token each time, until Ctrl+C. It prints the path of `server.json`, which holds both. Only one server runs at a time.
+
+#### JSON API
+
+```sh
+server=/path/printed/by/bibx/server.json
+jq -r '"header = \"Authorization: Bearer \(.token)\""' "$server" |
+  curl --config - "http://$(jq -r .address "$server")/v1/feeds/cs.LG"
+```
+
+| GET route | Response |
+| --- | --- |
+| `/v1/papers?ids=1602.03837,hep-th%2F9711200v2` | Paper metadata in requested order |
+| `/v1/search?q=cat%3Acs.LG&start=0&limit=50` | One page of papers, with upstream feed and pagination metadata |
+| `/v1/feeds/cs.LG` | Latest announcements with feed metadata |
+
+Search also accepts `sort_by` (`relevance`, `submitted`, `updated`) and `sort_order` (`asc` or `desc`), and rejects unknown parameters. All routes require the bearer token. Set `BIBX_RUNTIME_DIR` to choose the private directory of `server.json`.
+
+#### MCP
+
+Keep `bibx serve` running and configure your MCP client for Streamable HTTP at `http://<address>/mcp` with the header `Authorization: Bearer <token>`. Read both values from the printed `server.json` path. A restarted server has a new token and usually a new address.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `search_papers` | `q`, optional `start`, `limit`, `sort_by`, `sort_order` | A page of search results |
+| `get_papers` | `ids` (1 to 100 IDs or URLs) | Paper metadata in request order |
+| `list_announcements` | `category` | Latest category announcements |
+| `get_paper_pdf` | `id` (ID or URL) | Saved PDF file |
+| `get_paper_source` | `id` (ID or URL) | Saved submitted source file |
+
+Downloads are saved byte for byte, up to 20 MiB per file, under `downloads/pdf` and `downloads/src` beside the discovery file (see `BIBX_RUNTIME_DIR`). The result is structured content with `path`, `mime_type`, `size_bytes` and `url`; read the file at `path` to use it. Each artifact keeps its own file, so a PDF-only source is distinct from the rendered PDF, and a file already saved for that artifact and ID is returned without downloading again. Source can be a gzipped tar bundle, a gzipped single file, or a PDF. A response in any other format is an error.
+
+Failed calls return the JSON API's `code` and `message`. Errors for an artifact include its direct arXiv URL when the ID is valid.
 
 ### Caveats
 
@@ -121,53 +158,6 @@ Press `:` to open the full-width command palette. Each row shows the command, it
 - `feed` lists the latest category announcements in arXiv's order, with the versioned ID, title and kind
 - `view` fails without printing metadata if any ID is missing. `view --web` takes exactly one ID.
 - To cite a paper, use `bibx add arxiv:<id>`: it appends INSPIRE's entry to your `.bib` file
-
-### Local server
-
-The CLI and TUI start a shared metadata server on demand. Background servers exit after 5 idle minutes.
-
-| Command | Action |
-| --- | --- |
-| `rxv server start` | Ensure a background server is running |
-| `rxv server status` | Check server readiness |
-| `rxv server stop` | Request graceful shutdown |
-| `rxv serve` | Run the server in the foreground without an idle timeout |
-
-Start, status, and foreground serve print the discovery file path when the server is ready. The file holds the loopback address and bearer token.
-
-### Local JSON API
-
-```sh
-server=/path/printed/by/rxv/server.json
-jq -r '"header = \"Authorization: Bearer \(.token)\""' "$server" |
-  curl --config - "http://$(jq -r .address "$server")/v1/feeds/cs.LG"
-```
-
-| GET route | Response |
-| --- | --- |
-| `/v1/papers?ids=1602.03837,hep-th%2F9711200v2` | Paper metadata in requested order |
-| `/v1/search?q=cat%3Acs.LG&start=0&limit=50` | One page of papers, with upstream feed and pagination metadata |
-| `/v1/feeds/cs.LG` | Latest announcements with feed metadata |
-
-Search also accepts `sort_by` (`relevance`, `submitted`, `updated`) and `sort_order` (`asc` or `desc`), and rejects unknown parameters. All routes require the bearer token. Use `RXV_RUNTIME_DIR` to select a private directory and set it consistently across clients that should share a server.
-
-### MCP
-
-Keep `rxv serve` running in the foreground and configure your MCP client for Streamable HTTP at `http://<address>/mcp` with the header `Authorization: Bearer <token>`. Read both values from the printed `server.json` path. A restarted server has a new token and usually a new address.
-
-If a server is already running, use `rxv server status` to find its discovery file. To switch to foreground mode, run `rxv server stop` and let shutdown finish before running `rxv serve`.
-
-| Tool | Arguments | Result |
-| --- | --- | --- |
-| `search_papers` | `q`, optional `start`, `limit`, `sort_by`, `sort_order` | A page of search results |
-| `get_papers` | `ids` (1 to 100 IDs or URLs) | Paper metadata in request order |
-| `list_announcements` | `category` | Latest category announcements |
-| `get_paper_pdf` | `id` (ID or URL) | Saved PDF file |
-| `get_paper_source` | `id` (ID or URL) | Saved submitted source file |
-
-Downloads are saved byte for byte, up to 20 MiB per file, under `downloads/pdf` and `downloads/src` beside the discovery file (see `RXV_RUNTIME_DIR`). The result is structured content with `path`, `mime_type`, `size_bytes` and `url`; read the file at `path` to use it. Each artifact keeps its own file, so a PDF-only source is distinct from the rendered PDF, and a file already saved for that artifact and ID is returned without downloading again. Source can be a gzipped tar bundle, a gzipped single file, or a PDF. A response in any other format is an error.
-
-Failed calls return the JSON API's `code` and `message`. Errors for an artifact include its direct arXiv URL when the ID is valid.
 
 ## zocl
 
