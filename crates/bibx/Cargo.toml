@@ -1,6 +1,6 @@
 [package]
 name = "bibx"
-description = "Manage and validate a BibTeX file from the command line"
+description = "Manage BibTeX files and fetch papers from arXiv on the command line"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,11 +21,15 @@ bibx-core.workspace = true
 bibx-tui.workspace = true
 clap.workspace = true
 comfy-table.workspace = true
+rxv-core.workspace = true
+rxv-tui.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 bibx-core = { workspace = true, features = ["testing"] }
 flate2.workspace = true
+rxv-core = { workspace = true, features = ["testing"] }
 tar.workspace = true
 tempfile.workspace = true
 assert_cmd = "2"

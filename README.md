@@ -13,7 +13,7 @@ cargo install --path crates/zotero-cli                  # installs zocl
 
 ## bibx
 
-Inspect, check and edit BibTeX files and extract submitted bibliographies from arXiv.
+Inspect, check and edit BibTeX files, and search and fetch papers from arXiv. `bibx search` and `bibx add` are the whole loop: find a paper, then cite it.
 
 ### Usage
 
@@ -32,9 +32,14 @@ bibx check -f refs.bib                  # report syntax errors and duplicate key
 bibx fmt -f refs.bib                    # print with one field per line; `{` entries, quoted values
 bibx fmt --inplace                      # rewrite the file instead
 bibx fmt --check                        # exit 1 if formatting would change the file
-bibx pull arxiv:2501.01234v2 -o references.bib   # use --force to overwrite
-bibx pull arxiv:2501.01234v2 --path tex/refs.bib -o references.bib
-bibx pull arxiv:2501.01234v2 | less
+bibx search 'ti:"dark sirens" AND cat:astro-ph.CO'   # arXiv search; --json for scripts
+bibx search --feed astro-ph.CO          # a category's latest announcements
+bibx search --feed gr-qc -i             # browse the results interactively
+bibx get 2005.12345                     # download the PDF to ./2005.12345.pdf and print the path
+bibx get hep-th/9711200v2 -t source -o papers/   # source as served (.tar.gz, .gz or .pdf)
+bibx get 2005.12345 -t info             # title, authors, dates, abstract; --json for scripts
+bibx get 2501.01234v2 -t bib -o references.bib   # the submitted bibliography; --force to overwrite
+bibx get 2501.01234v2 -t bib --path tex/refs.bib | less
 ```
 
 For commands that work with a local bibliography, set the bib file with `-f/--file`, as in `bibx list -f refs.bib`. Without the flag, bibx uses `BIBX_FILE` if set. Leave it unset to discover the only `*.bib` in the current directory. Run `bibx --help` for browser shortcuts and `bibx <command> --help` for command options. The browser, `list`, `show`, `add` and `remove` skip malformed entries and report the count; `bibx check` shows where.
@@ -47,7 +52,9 @@ For commands that work with a local bibliography, set the bib file with `-f/--fi
 - `fmt` rebuilds each entry and `@string` (one field per line) and copies every other byte
 - Identifiers of the form `<kind>:<value>` (key, eprint, doi, inspire), with `arxiv:` as an alias for `eprint:`
 - `add`, `show` and `remove` accept an arXiv abstract or PDF URL or an INSPIRE literature record URL, with or without a `url:` prefix; `add` also accepts a bare arXiv id
-- `pull` writes the original bibliography bytes to stdout, or atomically to `-o <PATH>` after a successful pull, and caches explicitly versioned source bundles in the platform user cache
+- `get -t bib` writes the original bibliography bytes to stdout, or atomically to `-o <PATH>` after a successful download, and caches explicitly versioned source bundles in the platform user cache
+- `get` saves PDFs and sources byte for byte through a temporary file, and never overwrites without `--force`
+- `search -i` opens the arXiv browser described under [rxv](#interactive-browser)
 - `add` refuses a duplicate key (case-insensitive), or a paper whose eprint or DOI is already in the file (`--allow-duplicate` overrides the latter); an ambiguous match is refused too, each with its own exit code
 - `add` creates a missing file named by `-f` or `BIBX_FILE`; it fetches before reading the file and refuses to write if the file changed or appeared meanwhile
 - Lossless parser with spans and per-entry error recovery (`bibx-parser`)

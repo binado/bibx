@@ -5,12 +5,13 @@ use clap::{Parser, Subcommand};
 use crate::commands::FileArgs;
 use crate::commands::add::AddArgs;
 use crate::commands::fmt::FmtArgs;
+use crate::commands::get::GetArgs;
 use crate::commands::list::ListArgs;
-use crate::commands::pull::PullArgs;
 use crate::commands::remove::RemoveArgs;
+use crate::commands::search::SearchArgs;
 use crate::commands::show::ShowArgs;
 
-/// Manage and validate BibTeX files and pull bibliographies from arXiv.
+/// Manage BibTeX files, and search and fetch papers from arXiv.
 ///
 /// With no subcommand, browse the bibliography in an interactive terminal.
 /// Move with Up/Down or j/k, jump with gg or G, and press / to filter by title,
@@ -77,6 +78,6 @@ pub enum Command {
     /// file would change. A syntax error prints diagnostics, exits 1 and leaves the
     /// file untouched.
     Fmt(FmtArgs),
-    /// Write a submitted arXiv bibliography to stdout.
-    Pull(PullArgs),
+    Search(SearchArgs),
+    Get(GetArgs),
 }

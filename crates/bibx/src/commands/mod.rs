@@ -2,17 +2,20 @@ pub mod add;
 pub mod browse;
 pub mod check;
 pub mod fmt;
+pub mod get;
 pub mod list;
-pub mod pull;
+mod papers;
 pub mod remove;
+pub mod search;
 pub mod show;
 
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, IsTerminal, Read, Write};
 use std::path::PathBuf;
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use bibx_core::{BibFile, Target, resolve_file};
 use clap::{Args, FromArgMatches};
+use rxv_core::Query;
 
 #[derive(Debug, Args)]
 pub(crate) struct FileArgs {
@@ -70,12 +73,38 @@ pub fn load_quiet(target: &Target) -> anyhow::Result<BibFile> {
 }
 
 fn write_stdout(command: &str, out: impl AsRef<[u8]>) -> anyhow::Result<()> {
+    copy_to_stdout(command, out.as_ref())
+}
+
+/// Copy `input` to stdout. A closed pipe (`bibx ... | head`) is not an error.
+fn copy_to_stdout(command: &str, mut input: impl Read) -> anyhow::Result<()> {
     let mut stdout =
         stdout_writer().with_context(|| format!("opening stdout for {command} output"))?;
-    match stdout.write_all(out.as_ref()).and_then(|()| stdout.flush()) {
-        Err(err) if err.kind() == ErrorKind::BrokenPipe => Ok(()),
-        result => result.with_context(|| format!("writing {command} output to stdout")),
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        let n = input.read(&mut buf).context("downloading from arXiv")?;
+        let written = if n == 0 {
+            stdout.flush()
+        } else {
+            stdout.write_all(&buf[..n])
+        };
+        match written {
+            Err(err) if err.kind() == ErrorKind::BrokenPipe => return Ok(()),
+            Err(err) => {
+                return Err(err).with_context(|| format!("writing {command} output to stdout"));
+            }
+            Ok(()) if n == 0 => return Ok(()),
+            Ok(()) => {}
+        }
     }
+}
+
+/// Browse arXiv results in the terminal, which must be interactive.
+fn interactive(query: Query) -> anyhow::Result<()> {
+    if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+        bail!("the interactive browser needs a terminal");
+    }
+    rxv_tui::run(Some(query))
 }
 
 #[cfg(unix)]
