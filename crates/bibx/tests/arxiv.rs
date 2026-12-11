@@ -159,7 +159,7 @@ fn get_reports_missing_artifacts_and_leaves_nothing_behind() {
         .assert()
         .code(1)
         .stderr("error: arXiv has no source for 2005.12345\n");
-    assert!(files(dir.path()).is_empty());
+    assert_eq!(files(dir.path()), [] as [String; 0]);
 }
 
 #[test]
