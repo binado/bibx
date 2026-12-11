@@ -210,7 +210,7 @@ impl Arxiv {
         read_text(response, 10 * 1024 * 1024)
     }
 
-    fn site_body(
+    pub(crate) fn site_body(
         &self,
         path: &str,
         not_found: impl FnOnce() -> Error,

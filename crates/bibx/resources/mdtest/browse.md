@@ -9,7 +9,7 @@ $ bibx -h
 `stdout`:
 
 ```text
-Manage and validate a BibTeX file from the command line
+Manage BibTeX files and fetch papers from arXiv on the command line
 
 Usage: bibx [OPTIONS]
        bibx <COMMAND>
@@ -21,7 +21,8 @@ Commands:
   show    Print one entry as stored in the bib file
   check   Check the bib file for syntax errors and duplicate citation keys, eprints and DOIs
   fmt     Print the file with each entry and `@string` on one field per line
-  pull    Write a submitted arXiv bibliography to stdout
+  search  Search arXiv, or list a category's latest announcements with `--feed`
+  get     Download a paper's PDF or source, extract its submitted bibliography, or show its metadata
   help    Print this message or the help of the given subcommand(s)
 
 Options:

@@ -48,7 +48,8 @@ impl Arxiv {
     /// The bytes go to a temporary file beside the destination and are moved into place
     /// only once complete, so a failed or cancelled download leaves nothing behind. With
     /// [`Overwrite::Never`] an existing file is [`Error::Exists`], found before any request
-    /// when the name is known in advance.
+    /// when the name is known in advance. A body that does not look like `artifact`, such
+    /// as an HTML error page, is [`Error::UnexpectedContent`] and is never saved.
     ///
     /// `progress` is called once when arXiv answers and again after each chunk. Returning
     /// [`ControlFlow::Break`] cancels the download with [`Error::Cancelled`].
@@ -81,13 +82,26 @@ impl Arxiv {
         };
         let mut tmp = NamedTempFile::new_in(tmp_dir)
             .map_err(io_error("creating a temporary file in", tmp_dir))?;
-        let (total, body) = self.fetch(id, artifact)?;
-        copy(body, total, &mut tmp, &mut progress)?;
+        let response = self.site_body(&artifact.path(id), || artifact.not_found(id))?;
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let total = response.content_length();
+        copy(response, total, &mut tmp, &mut progress)?;
 
+        let head = head(tmp.path())?;
+        if !artifact.accepts(&head) {
+            return Err(Error::UnexpectedContent {
+                artifact,
+                content_type,
+            });
+        }
         let path = if let Some(path) = known {
             path
         } else {
-            let ext = artifact::extension(&head(tmp.path())?);
+            let ext = artifact::extension(&head);
             let path = dir.join(format!("{}.{ext}", id.file_stem()));
             refuse_existing(&path, overwrite)?;
             path

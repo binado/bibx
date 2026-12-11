@@ -32,26 +32,26 @@ fn source_reply(bytes: Vec<u8>) -> Reply {
     Reply::bytes(200, "application/gzip", bytes)
 }
 
-fn pull(server: &MockServer, dir: &Path) -> Command {
+fn get_bib(server: &MockServer, dir: &Path) -> Command {
     let mut cmd = Command::cargo_bin("bibx").unwrap();
     cmd.current_dir(dir)
         .env_clear()
         .env("BIBX_ARXIV_TEST_URL", &server.url)
         .env("BIBX_ARXIV_TEST_CACHE", dir.join("cache"))
         .env("BIBX_FILE", dir.join("refs.bib"))
-        .arg("pull");
+        .args(["get", "-t", "bib"]);
     cmd
 }
 
 #[test]
-fn pull_reuses_a_versioned_bundle_after_listing_its_members() {
+fn get_bib_reuses_a_versioned_bundle_after_listing_its_members() {
     let bytes = b"% comment\r\n@misc{unchanged, note = {\xff}}";
     let bundle = source(&[("tex/z.bib", bytes), ("a.bib", b"other")]);
     let server = MockServer::start(vec![(ARXIV_ROUTE.into(), source_reply(bundle.clone()))]);
     let dir = tempfile::tempdir().unwrap();
     let local_bib = dir.path().join("refs.bib");
     fs::write(&local_bib, b"local bibliography").unwrap();
-    pull(&server, dir.path())
+    get_bib(&server, dir.path())
         .arg("url:https://arxiv.org/pdf/2501.01234v2.pdf?download=1")
         .assert()
         .code(4)
@@ -59,13 +59,13 @@ fn pull_reuses_a_versioned_bundle_after_listing_its_members() {
         .stderr(
             "error: several .bib files found, pass --path to choose one:\n  a.bib\n  tex/z.bib\n",
         );
-    pull(&server, dir.path())
+    get_bib(&server, dir.path())
         .args(["eprint:2501.01234v2", "--path", "./tex/z.bib"])
         .assert()
         .success()
         .stdout(bytes.as_slice())
         .stderr("");
-    pull(&server, dir.path())
+    get_bib(&server, dir.path())
         .args([ARXIV_ID, "--path", "z.bib"])
         .assert()
         .code(1)
@@ -80,7 +80,7 @@ fn pull_reuses_a_versioned_bundle_after_listing_its_members() {
 }
 
 #[test]
-fn pull_caches_legacy_versions_independently_and_checks_latest_each_time() {
+fn get_bib_caches_legacy_versions_independently_and_checks_latest_each_time() {
     let server = MockServer::start(vec![
         (
             "/src/hep-th/9711200v2".into(),
@@ -103,7 +103,7 @@ fn pull_caches_legacy_versions_independently_and_checks_latest_each_time() {
         ("hep-th/9711200", "latest"),
         ("hep-th/9711200", "latest"),
     ] {
-        pull(&server, dir.path())
+        get_bib(&server, dir.path())
             .arg(id)
             .assert()
             .success()
@@ -132,7 +132,7 @@ fn pull_caches_legacy_versions_independently_and_checks_latest_each_time() {
 }
 
 #[test]
-fn pull_reports_absent_bibliographies_and_unsupported_sources() {
+fn get_bib_reports_absent_bibliographies_and_unsupported_sources() {
     let samples = [
         (
             source(&[("main.bbl", b"compiled refs")]),
@@ -149,7 +149,7 @@ fn pull_reports_absent_bibliographies_and_unsupported_sources() {
     for (sample, expected) in samples {
         let server = MockServer::start(vec![(ARXIV_ROUTE.into(), source_reply(sample))]);
         let dir = tempfile::tempdir().unwrap();
-        pull(&server, dir.path())
+        get_bib(&server, dir.path())
             .arg(ARXIV_ID)
             .assert()
             .code(1)
@@ -158,7 +158,7 @@ fn pull_reports_absent_bibliographies_and_unsupported_sources() {
     }
     let server = MockServer::start(vec![]);
     let dir = tempfile::tempdir().unwrap();
-    pull(&server, dir.path())
+    get_bib(&server, dir.path())
         .arg(ARXIV_ID)
         .assert()
         .code(1)
@@ -167,7 +167,7 @@ fn pull_reports_absent_bibliographies_and_unsupported_sources() {
 }
 
 #[test]
-fn pull_rejects_ambiguous_paths_and_bad_arguments() {
+fn get_bib_rejects_ambiguous_paths_and_bad_arguments() {
     let bundle = source(&[("refs.bib", b"a"), ("refs.bib", b"b")]);
     let server = MockServer::start(vec![(ARXIV_ROUTE.into(), source_reply(bundle))]);
     let dir = tempfile::tempdir().unwrap();
@@ -175,14 +175,14 @@ fn pull_rejects_ambiguous_paths_and_bad_arguments() {
         vec!["doi:10.1/test"],
         vec![ARXIV_ID, "--path", "../refs.bib"],
     ] {
-        pull(&server, dir.path())
+        get_bib(&server, dir.path())
             .args(args)
             .assert()
             .code(2)
             .stdout("");
     }
     assert!(server.requests().is_empty());
-    pull(&server, dir.path())
+    get_bib(&server, dir.path())
         .args([ARXIV_ID, "--path", "refs.bib"])
         .assert()
         .code(1)
@@ -191,7 +191,7 @@ fn pull_rejects_ambiguous_paths_and_bad_arguments() {
 }
 
 #[test]
-fn pull_repairs_corrupt_cache_entries_and_works_without_a_cache() {
+fn get_bib_repairs_corrupt_cache_entries_and_works_without_a_cache() {
     let bundle = source(&[("refs.bib", b"valid")]);
     let server = MockServer::start(vec![(ARXIV_ROUTE.into(), source_reply(bundle.clone()))]);
     let dir = tempfile::tempdir().unwrap();
@@ -199,7 +199,7 @@ fn pull_repairs_corrupt_cache_entries_and_works_without_a_cache() {
     let cache_file = cache.join("2501.01234v2.gz");
     fs::create_dir(&cache).unwrap();
     fs::write(&cache_file, b"corrupt").unwrap();
-    pull(&server, dir.path())
+    get_bib(&server, dir.path())
         .arg(ARXIV_ID)
         .assert()
         .success()
@@ -209,7 +209,7 @@ fn pull_repairs_corrupt_cache_entries_and_works_without_a_cache() {
     fs::remove_file(cache_file).unwrap();
     fs::remove_dir(&cache).unwrap();
     fs::write(&cache, b"unavailable").unwrap();
-    pull(&server, dir.path())
+    get_bib(&server, dir.path())
         .arg(ARXIV_ID)
         .assert()
         .success()
@@ -219,7 +219,7 @@ fn pull_repairs_corrupt_cache_entries_and_works_without_a_cache() {
 }
 
 #[test]
-fn pull_leaves_no_cache_entry_or_stdout_on_failed_downloads() {
+fn get_bib_leaves_no_cache_entry_or_stdout_on_failed_downloads() {
     let bundle = source(&[("refs.bib", b"bibliography")]);
     let declared_length = bundle.len() + 1;
     let mut corrupt = bundle.clone();
@@ -237,7 +237,7 @@ fn pull_leaves_no_cache_entry_or_stdout_on_failed_downloads() {
     ] {
         let server = MockServer::start(vec![(ARXIV_ROUTE.into(), reply)]);
         let dir = tempfile::tempdir().unwrap();
-        pull(&server, dir.path())
+        get_bib(&server, dir.path())
             .arg(ARXIV_ID)
             .assert()
             .code(1)
@@ -614,13 +614,13 @@ fn same_paper_under_another_key_exits_3_unless_allowed() {
 }
 
 #[test]
-fn pull_output_writes_the_file_after_success() {
+fn get_bib_output_writes_the_file_after_success() {
     let bytes = b"% comment\r\n@misc{unchanged, note = {\xff}}";
     let bundle = source(&[("refs.bib", bytes)]);
     let server = MockServer::start(vec![(ARXIV_ROUTE.into(), source_reply(bundle))]);
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("out.bib");
-    pull(&server, dir.path())
+    get_bib(&server, dir.path())
         .args([ARXIV_ID, "-o"])
         .arg(&out)
         .assert()
@@ -630,12 +630,12 @@ fn pull_output_writes_the_file_after_success() {
 }
 
 #[test]
-fn pull_output_leaves_an_existing_file_untouched_on_failure() {
+fn get_bib_output_leaves_an_existing_file_untouched_on_failure() {
     let server = MockServer::start(vec![]);
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("out.bib");
     fs::write(&out, b"precious").unwrap();
-    pull(&server, dir.path())
+    get_bib(&server, dir.path())
         .args([ARXIV_ID, "--force", "-o"])
         .arg(&out)
         .assert()
@@ -645,13 +645,13 @@ fn pull_output_leaves_an_existing_file_untouched_on_failure() {
 }
 
 #[test]
-fn pull_output_refuses_to_overwrite_without_force() {
+fn get_bib_output_refuses_to_overwrite_without_force() {
     let bundle = source(&[("refs.bib", b"@misc{new}")]);
     let server = MockServer::start(vec![(ARXIV_ROUTE.into(), source_reply(bundle))]);
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("out.bib");
     fs::write(&out, b"precious").unwrap();
-    pull(&server, dir.path())
+    get_bib(&server, dir.path())
         .args([ARXIV_ID, "-o"])
         .arg(&out)
         .assert()
@@ -660,20 +660,16 @@ fn pull_output_refuses_to_overwrite_without_force() {
         .stderr(predicates::str::contains("already exists"));
     assert_eq!(fs::read(&out).unwrap(), b"precious");
     assert!(server.requests().is_empty());
-    pull(&server, dir.path())
+    get_bib(&server, dir.path())
         .args([ARXIV_ID, "--force", "-o"])
         .arg(&out)
         .assert()
         .success();
     assert_eq!(fs::read(&out).unwrap(), b"@misc{new}");
-    pull(&server, dir.path())
-        .args([ARXIV_ID, "--force"])
-        .assert()
-        .code(2);
 }
 
 #[test]
-fn pull_output_preserves_a_file_created_during_the_download() {
+fn get_bib_output_preserves_a_file_created_during_the_download() {
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
 
@@ -707,7 +703,7 @@ fn pull_output_preserves_a_file_created_during_the_download() {
         .env_clear()
         .env("BIBX_ARXIV_TEST_URL", url)
         .env("BIBX_ARXIV_TEST_CACHE", dir.path().join("cache"))
-        .args(["pull", ARXIV_ID, "-o"])
+        .args(["get", "-t", "bib", ARXIV_ID, "-o"])
         .arg(&out)
         .assert();
     server.join().unwrap();
