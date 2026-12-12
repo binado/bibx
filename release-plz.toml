@@ -7,7 +7,7 @@ semver_check = false
 [[package]]
 name = "bibx"
 # The libraries are what bibx ships; their commits belong in the CLI changelog.
-changelog_include = ["bibx-core", "bibx-parser", "bibx-tui", "rxv-core", "rxv-server", "rxv-tui"]
+changelog_include = ["bibx-core", "bibx-parser", "bibx-tui", "bibx-arxiv", "bibx-server"]
 
 [[package]]
 name = "zotero-cli"

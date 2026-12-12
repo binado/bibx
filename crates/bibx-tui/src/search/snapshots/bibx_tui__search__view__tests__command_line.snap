@@ -1,0 +1,10 @@
+---
+source: crates/bibx-tui/src/search/view.rs
+expression: backend
+---
+"search cat:gr-qc · 3                                        "
+"▌ Black hole mergers                                        "
+"▌ Ada Lovelace, Charles Babbage                             "
+"  Gravitational waves                                       "
+"  Ada Lovelace, Charles Babbage                             "
+":feed hep-th                                                "

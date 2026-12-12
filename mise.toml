@@ -24,7 +24,7 @@ run = "MDTEST_UPDATE=1 cargo test -p bibx --all-features --test mdtest"
 description = "Rewrite the CLI and TUI snapshots"
 env = { INSTA_UPDATE = "always" }
 run = [
-    "cargo test -p rxv-tui",
+    "cargo test -p bibx-tui",
     "cargo test -p zotero-cli --test cli_offline",
 ]
 

@@ -6,11 +6,11 @@ use std::fs::{self, File};
 use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
 
+use bibx_arxiv::Artifact;
 use directories::ProjectDirs;
-use rxv_core::Artifact;
 use tempfile::NamedTempFile;
 
-pub use rxv_core::ArxivId;
+pub use bibx_arxiv::ArxivId;
 
 const DOWNLOAD_LIMIT: u64 = 100 * 1024 * 1024;
 
@@ -59,7 +59,7 @@ pub enum PullError {
 }
 
 pub struct Arxiv {
-    client: rxv_core::Arxiv,
+    client: bibx_arxiv::Arxiv,
     cache: Option<PathBuf>,
 }
 
@@ -68,13 +68,13 @@ impl Arxiv {
         #[cfg(feature = "testing")]
         if let Ok(url) = std::env::var("BIBX_ARXIV_TEST_URL") {
             return Self {
-                client: rxv_core::Arxiv::with_base_url(&url),
+                client: bibx_arxiv::Arxiv::with_base_url(&url),
                 cache: std::env::var_os("BIBX_ARXIV_TEST_CACHE").map(PathBuf::from),
             };
         }
 
         Self {
-            client: rxv_core::Arxiv::new(),
+            client: bibx_arxiv::Arxiv::new(),
             cache: ProjectDirs::from("", "", "bibx")
                 .map(|dirs| dirs.cache_dir().join("arxiv").join("source")),
         }
@@ -118,8 +118,8 @@ impl Arxiv {
             .client
             .fetch(id, Artifact::Source)
             .map_err(|err| match err {
-                rxv_core::Error::NoSource(_) => PullError::NoSource(id.to_string()),
-                rxv_core::Error::Http(status) => PullError::Http(status),
+                bibx_arxiv::Error::NoSource(_) => PullError::NoSource(id.to_string()),
+                bibx_arxiv::Error::Http(status) => PullError::Http(status),
                 err => PullError::Download(err.into()),
             })?;
         if length.is_some_and(|len| len > DOWNLOAD_LIMIT) {

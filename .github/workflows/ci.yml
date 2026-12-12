@@ -36,7 +36,7 @@ jobs:
             cargo tree -p bibx-core --edges normal
             exit 1
           fi
-          for crate in bibx-tui rxv-core rxv-server rxv-tui zotero-client; do
+          for crate in bibx-tui bibx-arxiv bibx-server zotero-client; do
             if cargo tree -p "$crate" --edges normal | grep -q clap; then
               echo "::error::$crate must not depend on clap"
               cargo tree -p "$crate" --edges normal

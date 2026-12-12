@@ -14,9 +14,9 @@ use std::io::{self, ErrorKind, IsTerminal, Read, Write};
 use std::path::PathBuf;
 
 use anyhow::{Context, bail};
+use bibx_arxiv::Query;
 use bibx_core::{BibFile, Target, resolve_file};
 use clap::{Args, FromArgMatches};
-use rxv_core::Query;
 
 #[derive(Debug, Args)]
 pub(crate) struct FileArgs {
@@ -105,7 +105,7 @@ fn interactive(query: Query) -> anyhow::Result<()> {
     if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
         bail!("the interactive browser needs a terminal");
     }
-    rxv_tui::run(Some(query))
+    bibx_tui::search::run(Some(query))
 }
 
 #[cfg(unix)]

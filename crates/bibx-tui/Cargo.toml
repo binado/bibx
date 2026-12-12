@@ -1,26 +1,35 @@
 [package]
 name = "bibx-tui"
-description = "Interactive terminal browser behind the bibx CLI"
+description = "Interactive bibliography and arXiv browsers for bibx"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
-keywords = ["bibtex", "bibliography", "tui"]
+keywords = ["bibtex", "bibliography", "arxiv", "tui"]
 categories = ["command-line-interface", "science"]
 include = ["src/**", "README.md", "LICENSE"]
 
 [dependencies]
 anyhow.workspace = true
+bibx-arxiv.workspace = true
 bibx-core.workspace = true
-crossterm.workspace = true
+crossterm = { workspace = true, features = ["osc52"] }
+ctrlc = { version = "3.4", features = ["termination"] }
 open.workspace = true
-ratatui.workspace = true
+ratatui = { workspace = true, features = ["unstable-rendered-line-info"] }
+unicode-width = "0.2"
 url.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 arboard.workspace = true
+
+[dev-dependencies]
+bibx-arxiv = { workspace = true, features = ["testing"] }
+bibx-core = { workspace = true, features = ["testing"] }
+insta = "1"
+tempfile.workspace = true
 
 [lints]
 workspace = true

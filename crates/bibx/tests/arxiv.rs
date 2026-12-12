@@ -6,9 +6,9 @@ use std::io::Write;
 use std::path::Path;
 
 use assert_cmd::Command;
-use rxv_core::testing::{MockServer, Reply};
+use bibx_arxiv::testing::{MockServer, Reply};
 
-const FIXTURES: &str = "../rxv-core/tests/fixtures";
+const FIXTURES: &str = "../bibx-arxiv/tests/fixtures";
 const PDF: &[u8] = b"%PDF-1.5\n\x00\xff binary";
 
 fn fixture(name: &str) -> String {
