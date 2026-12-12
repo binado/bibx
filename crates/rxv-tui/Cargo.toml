@@ -1,6 +1,6 @@
 [package]
 name = "rxv-tui"
-description = "Interactive terminal browser for arXiv papers behind the rxv CLI"
+description = "Interactive terminal browser for arXiv papers behind the bibx CLI"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

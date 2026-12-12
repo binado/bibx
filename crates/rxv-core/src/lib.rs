@@ -1,4 +1,4 @@
-//! arXiv identifiers, metadata and downloads behind the `rxv` CLI.
+//! arXiv identifiers, metadata and downloads behind the `bibx` CLI.
 //!
 //! [`Arxiv`] fetches [`Paper`] metadata and category [`Announcement`]s, and streams
 //! or saves [`Artifact`]s.
