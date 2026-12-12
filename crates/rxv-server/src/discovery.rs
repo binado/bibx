@@ -1,34 +1,32 @@
+//! The user-private directory where a running server publishes its address and token.
+
 use std::fmt::Write as _;
 use std::{
     fs::{self, File, OpenOptions},
     io,
     net::SocketAddrV4,
-    os::unix::{
-        fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
-        process::CommandExt,
-    },
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    time::Duration,
 };
 
 use anyhow::{Context, Result};
-use rxv_core::{ArxivMetadataClient, metadata_client::ServerEndpoint};
+use serde::Serialize;
 
-const MAX_LOG_BYTES: u64 = 1024 * 1024;
+/// The contents of `server.json`.
+#[derive(Serialize)]
+pub(super) struct ServerEndpoint {
+    pub(super) address: SocketAddrV4,
+    pub(super) token: String,
+}
 
 pub(super) fn new_endpoint(address: SocketAddrV4) -> Result<ServerEndpoint> {
     let mut bytes = [0; 32];
-    getrandom::fill(&mut bytes).context("generating a metadata server token")?;
+    getrandom::fill(&mut bytes).context("generating a server token")?;
     let token = bytes.iter().fold(String::new(), |mut out, byte| {
         let _ = write!(out, "{byte:02x}");
         out
     });
-    Ok(ServerEndpoint {
-        address,
-        token,
-        protocol: ServerEndpoint::PROTOCOL,
-    })
+    Ok(ServerEndpoint { address, token })
 }
 
 pub(super) struct Discovery {
@@ -36,9 +34,18 @@ pub(super) struct Discovery {
 }
 
 impl Discovery {
+    /// `server.json` in `BIBX_RUNTIME_DIR`, else in `bibx` under the platform's runtime
+    /// or cache directory.
     pub(super) fn new() -> Result<Self> {
+        let directory = match std::env::var_os("BIBX_RUNTIME_DIR") {
+            Some(directory) => PathBuf::from(directory),
+            None => dirs::runtime_dir()
+                .or_else(dirs::cache_dir)
+                .context("finding a per-user directory for the server")?
+                .join("bibx"),
+        };
         Ok(Self {
-            path: ArxivMetadataClient::discovery_path()?,
+            path: directory.join("server.json"),
         })
     }
 
@@ -51,51 +58,14 @@ impl Discovery {
         self.path.with_file_name("downloads")
     }
 
-    pub(super) fn lock_path(&self) -> PathBuf {
+    fn lock_path(&self) -> PathBuf {
         self.path.with_file_name("server.lock")
-    }
-
-    /// Where a server started on demand writes its errors.
-    pub(super) fn log_path(&self) -> PathBuf {
-        self.path.with_file_name("server.log")
     }
 
     fn create_dir(&self) -> Result<()> {
         let dir = self.path.parent().unwrap();
         create_private_dir(dir)
-            .with_context(|| format!("creating the metadata server directory {}", dir.display()))
-    }
-
-    fn open_log(&self) -> io::Result<File> {
-        let mut options = OpenOptions::new();
-        options.create(true).append(true);
-        options.mode(0o600);
-        let log = options.open(self.log_path())?;
-        if log.metadata()?.len() > MAX_LOG_BYTES {
-            log.set_len(0)?;
-        }
-        Ok(log)
-    }
-
-    /// Start a server in the background, logging to [`Self::log_path`].
-    pub(super) fn launch(&self) -> Result<Child> {
-        self.create_dir()?;
-        let log = self.open_log().with_context(|| {
-            format!(
-                "opening the metadata server log {}",
-                self.log_path().display()
-            )
-        })?;
-        let mut command = Command::new(std::env::current_exe().context("finding the rxv binary")?);
-        command
-            .args(["serve", "--background-child"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(log)
-            .process_group(0);
-        command
-            .spawn()
-            .context("starting the local metadata server")
+            .with_context(|| format!("creating the server directory {}", dir.display()))
     }
 
     pub(super) fn claim(&self) -> Result<Option<Lease>> {
@@ -106,7 +76,7 @@ impl Discovery {
             .read(true)
             .write(true)
             .open(self.lock_path())
-            .context("opening the metadata server lock")?;
+            .context("opening the server lock")?;
         match fs2::FileExt::try_lock_exclusive(&file) {
             Ok(()) => {
                 let lease = Lease {
@@ -122,7 +92,7 @@ impl Discovery {
             {
                 Ok(None)
             }
-            Err(error) => Err(error).context("locking the metadata server"),
+            Err(error) => Err(error).context("locking the server"),
         }
     }
 }
@@ -137,7 +107,7 @@ impl Lease {
         let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
         serde_json::to_writer(&mut file, endpoint)?;
         file.persist(&self.path)
-            .context("publishing the metadata server address")?;
+            .context("publishing the server address")?;
         Ok(())
     }
 }
@@ -160,15 +130,4 @@ fn create_private_dir(path: &Path) -> io::Result<()> {
         ));
     }
     Ok(())
-}
-
-pub(super) fn idle_timeout() -> Duration {
-    #[cfg(debug_assertions)]
-    if let Some(ms) = std::env::var("RXV_TEST_SERVER_IDLE_MS")
-        .ok()
-        .and_then(|ms| ms.parse().ok())
-    {
-        return Duration::from_millis(ms);
-    }
-    Duration::from_secs(5 * 60)
 }

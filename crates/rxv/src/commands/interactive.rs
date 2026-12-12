@@ -33,7 +33,7 @@ pub fn run(query: Option<Query>) -> anyhow::Result<()> {
 
 #[cfg(feature = "tui")]
 fn tui(query: Option<Query>) -> anyhow::Result<()> {
-    rxv_tui::run_with_metadata(query, crate::service::LocalMetadata::list)
+    rxv_tui::run(query)
 }
 
 #[cfg(not(feature = "tui"))]

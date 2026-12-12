@@ -1,14 +1,15 @@
+//! The local arXiv server behind `bibx serve`: an authenticated JSON API and MCP over
+//! Streamable HTTP on a loopback address, sharing one request scheduler.
+
 mod discovery;
-mod local_metadata;
 mod mcp;
 mod termination;
 
 use std::fmt::Write as _;
 use std::{
-    io,
-    net::{Ipv4Addr, SocketAddr},
-    sync::{Arc, Mutex},
-    time::Duration,
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4},
+    path::PathBuf,
+    sync::Arc,
 };
 
 use anyhow::{Context, bail};
@@ -21,109 +22,37 @@ use axum::{
     http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
 };
-use clap::{Args, Subcommand};
 use rmcp::schemars::{self, JsonSchema};
 use rxv_core::{
-    Arxiv, ArxivId, ArxivMetadataClient, ArxivMetadataClientError, AsyncArxiv, Scheduler,
-    SchedulerError, SearchOptions, SortBy, SortOrder, metadata, metadata_client::ErrorResponse,
-    validate_category,
+    Arxiv, ArxivId, AsyncArxiv, Scheduler, SchedulerError, SearchOptions, SortBy, SortOrder,
+    metadata, validate_category,
 };
 use serde::{Deserialize, Serialize};
-use tokio::{
-    net::TcpListener,
-    sync::{Notify, oneshot},
-    time::Instant,
-};
+use tokio::{net::TcpListener, sync::oneshot};
 
 use discovery::Discovery;
-pub(crate) use local_metadata::LocalMetadata;
 use termination::Termination;
 
-#[derive(Debug, Subcommand)]
-pub(crate) enum ServerCommand {
-    /// Ensure the background server is running. It exits after 5 idle minutes.
-    Start,
-    /// Report whether the server is ready and print its discovery file path.
-    Status,
-    /// Request graceful shutdown of the running server.
-    Stop,
+/// Where a running server can be reached.
+pub struct Ready {
+    /// The loopback address of the JSON API (`/v1`) and MCP (`/mcp`).
+    pub address: SocketAddrV4,
+    /// The user-private file holding the address and bearer token.
+    pub discovery: PathBuf,
 }
 
-impl ServerCommand {
-    pub(crate) fn run(self) -> anyhow::Result<()> {
-        match self {
-            Self::Start => {
-                local_metadata::connect()?;
-                print_running()?;
-            }
-            Self::Status | Self::Stop => {
-                let client = match ArxivMetadataClient::discover() {
-                    Ok(client) => client,
-                    Err(ArxivMetadataClientError::DiscoveryRead { source, .. })
-                        if source.kind() == io::ErrorKind::NotFound =>
-                    {
-                        eprintln!("Server is not running");
-                        return Ok(());
-                    }
-                    Err(ArxivMetadataClientError::ServerNotReady(address))
-                        if matches!(self, Self::Status) =>
-                    {
-                        eprintln!("Server at {address} is not ready");
-                        return Ok(());
-                    }
-                    Err(error) => return Err(error.into()),
-                };
-                match self {
-                    Self::Status => print_running()?,
-                    Self::Stop => {
-                        client.request_shutdown()?;
-                        eprintln!("Server shutdown requested");
-                    }
-                    Self::Start => unreachable!(),
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-fn print_running() -> anyhow::Result<()> {
-    let path = ArxivMetadataClient::discovery_path()?;
-    eprintln!("Server is running ({})", path.display());
-    Ok(())
-}
-
-/// Serve arXiv over authenticated local JSON and MCP endpoints.
-///
-/// The server publishes its address and token in a user-private server.json file.
-/// Set `RXV_RUNTIME_DIR` to choose its directory. A server started on demand writes
-/// its errors to server.log in that directory, and exits after 5 idle minutes. A
-/// server run in the foreground stays up.
-///
-/// MCP clients use Streamable HTTP at /mcp with the same bearer token as the JSON
-/// API. Requests with an Origin header, as browsers send, are refused. Each start
-/// makes a new token and usually a new address.
-///
-/// An interrupt, termination or hangup signal stops the server once open
-/// connections finish. A second one stops it without waiting.
-#[derive(Debug, Clone, Copy, Args)]
-pub(crate) struct ServeArgs {
-    #[arg(long, hide = true)]
-    background_child: bool,
-}
-
-pub(crate) fn serve(args: ServeArgs) -> anyhow::Result<()> {
+/// Serve until an interrupt, termination or hangup signal, calling `on_ready` once the
+/// address and token are published. Open connections finish first; a second signal
+/// stops at once. Fails if another server is already running.
+pub fn serve(on_ready: impl FnOnce(&Ready)) -> anyhow::Result<()> {
     let discovery = Discovery::new()?;
     let Some(lease) = discovery.claim()? else {
-        if !args.background_child {
-            eprintln!(
-                "The metadata server is already running. See {}.",
-                discovery.path().display()
-            );
-        }
-        return Ok(());
+        bail!(
+            "a server is already running; see {}",
+            discovery.path().display()
+        );
     };
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -139,12 +68,8 @@ pub(crate) fn serve(args: ServeArgs) -> anyhow::Result<()> {
             let state = Service {
                 scheduler: Scheduler::new(AsyncArxiv::new()?),
                 authorization: format!("Bearer {}", endpoint.token).into(),
-                shutdown: Arc::new(Notify::new()),
-                activity: Arc::new(Mutex::new((0, Instant::now()))),
             };
             let app = Router::new()
-                .route(ArxivMetadataClient::HEALTH_PATH, get(health))
-                .route(ArxivMetadataClient::SHUTDOWN_PATH, post(shutdown))
                 .route("/v1/papers", get(papers))
                 .route("/v1/search", get(search))
                 .route("/v1/feeds/{category}", get(feed))
@@ -165,14 +90,11 @@ pub(crate) fn serve(args: ServeArgs) -> anyhow::Result<()> {
                 .with_state(state.clone())
                 .layer(middleware::from_fn_with_state(state.clone(), authenticate));
             lease.publish(&endpoint)?;
-            if !args.background_child {
-                eprintln!(
-                    "JSON API at http://{0}/v1, MCP at http://{0}/mcp. Discovery file: {1}",
-                    endpoint.address,
-                    discovery.path().display()
-                );
-            }
-            run_until_stopped(listener, app, state, termination, args.background_child).await
+            on_ready(&Ready {
+                address,
+                discovery: discovery.path().to_owned(),
+            });
+            run_until_stopped(listener, app, state, termination).await
         })
 }
 
@@ -180,18 +102,6 @@ pub(crate) fn serve(args: ServeArgs) -> anyhow::Result<()> {
 struct Service {
     scheduler: Scheduler,
     authorization: Arc<str>,
-    shutdown: Arc<Notify>,
-    activity: Arc<Mutex<(usize, Instant)>>,
-}
-
-struct ActiveRequest(Arc<Mutex<(usize, Instant)>>);
-
-impl Drop for ActiveRequest {
-    fn drop(&mut self) {
-        let mut activity = self.0.lock().unwrap();
-        activity.0 -= 1;
-        activity.1 = Instant::now();
-    }
 }
 
 async fn authenticate(State(state): State<Service>, request: Request, next: Next) -> Response {
@@ -207,9 +117,6 @@ async fn authenticate(State(state): State<Service>, request: Request, next: Next
         )
         .into_response();
     }
-
-    state.activity.lock().unwrap().0 += 1;
-    let _active = ActiveRequest(state.activity);
     next.run(request).await
 }
 
@@ -218,52 +125,21 @@ async fn run_until_stopped(
     app: Router,
     state: Service,
     mut termination: Termination,
-    background: bool,
 ) -> anyhow::Result<()> {
     let (drain, draining) = oneshot::channel::<()>();
     let server = axum::serve(listener, app).with_graceful_shutdown(async {
         let _ = draining.await;
     });
     let stop = async {
-        tokio::select! {
-            () = termination.recv() => {}
-            () = state.shutdown.notified() => {}
-            () = idle(&state), if background => {}
-        }
+        termination.recv().await;
         state.scheduler.stop();
         let _ = drain.send(());
         termination.recv().await;
     };
     tokio::select! {
-        result = async { server.await } => result.context("serving the metadata API"),
+        result = async { server.await } => result.context("serving the arXiv API"),
         () = stop => bail!("stopped by a second signal while connections were still open"),
     }
-}
-
-/// Returns once there has been nothing to do for the idle timeout.
-async fn idle(state: &Service) {
-    let timeout = discovery::idle_timeout();
-    let mut interval = tokio::time::interval(Duration::from_secs(1));
-    loop {
-        interval.tick().await;
-        let (active, last) = *state.activity.lock().unwrap();
-        if active == 0 && last.elapsed() >= timeout && state.scheduler.is_idle() {
-            break;
-        }
-    }
-}
-
-async fn shutdown(State(state): State<Service>) -> StatusCode {
-    state.shutdown.notify_one();
-    StatusCode::ACCEPTED
-}
-
-/// Not ready once stopping, so that clients start a replacement.
-async fn health(State(state): State<Service>) -> Result<StatusCode, ApiError> {
-    if state.scheduler.is_stopped() {
-        return Err(ApiError::scheduler_stopped());
-    }
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -392,6 +268,13 @@ fn query_params<T>(params: Result<Query<T>, QueryRejection>) -> Result<T, ApiErr
         .map_err(|error| ApiError::invalid_input(error.body_text()))
 }
 
+/// The JSON body of every error response.
+#[derive(Clone, Debug, Serialize)]
+struct ErrorResponse {
+    code: String,
+    message: String,
+}
+
 #[derive(Clone, Debug)]
 struct ApiError {
     status: StatusCode,
@@ -424,7 +307,7 @@ impl ApiError {
     fn scheduler_stopped() -> Self {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            ErrorResponse::SCHEDULER_STOPPED,
+            "scheduler_stopped",
             "the request scheduler stopped",
         )
     }
