@@ -16,7 +16,7 @@ MSRV is Rust 1.88.
 ```bash
 mise run ci                                # format-check + lint + test + build + doc
 mise run bless                             # rewrite expected output in bibx Markdown fixtures (MDTEST_UPDATE=1)
-mise run snap                              # rewrite rxv, rxv-tui and zocl snapshots (INSTA_UPDATE=always)
+mise run snap                              # rewrite rxv-tui and zocl snapshots (INSTA_UPDATE=always)
 cargo test -p bibx-parser                  # parity, recovery and round-trip tests
 cargo test --workspace --all-features -- --ignored   # live INSPIRE and arXiv tests (network)
 ```
@@ -28,10 +28,9 @@ cargo test --workspace --all-features -- --ignored   # live INSPIRE and arXiv te
 - `crates/bibx-core/`: Model, identifiers, file discovery, providers, operations. No `clap`.
 - `crates/bibx-tui/`: The interactive browser launched by `bibx` without a subcommand. No `clap`.
 - `crates/bibx/`: The bibx CLI. Thin.
-- `crates/rxv-core/`: arXiv identifiers, metadata, downloads and the request scheduler; shared by rxv and `bibx search`/`get`. No `clap`.
+- `crates/rxv-core/`: arXiv identifiers, metadata, downloads and the request scheduler. No `clap`.
 - `crates/rxv-server/`: The local JSON API and MCP server behind `bibx serve`. No `clap`.
-- `crates/rxv-tui/`: The interactive arXiv browser behind plain `rxv` and `-i` (the `tui` feature of `rxv`).
-- `crates/rxv/`: The rxv CLI. Thin.
+- `crates/rxv-tui/`: The interactive arXiv browser behind `bibx search -i`. No `clap`.
 - `crates/zotero-client/`: Zotero Desktop local API requests, types and errors.
 - `crates/zotero-cli/`: The zocl CLI (binary `zocl`). Thin.
 - `crates/mdtest/`: Markdown fixture harness (`bibx-mdtest`, dev-only, not published).

@@ -1,13 +1,11 @@
 # bibx
 
-Terminal tools for the literature loop of a physics paper: find papers on arXiv with `rxv`, keep them in Zotero with `zocl`, and cite them from a clean `.bib` file with `bibx`.
+Terminal tools for the literature loop of a physics paper: find papers on arXiv and cite them from a clean `.bib` file with `bibx`, and keep them in Zotero with `zocl`.
 
 ## Installation
 
 ```sh
 cargo install --path crates/bibx
-cargo install --path crates/rxv
-cargo install --path crates/rxv --no-default-features   # rxv without the interactive browser
 cargo install --path crates/zotero-cli                  # installs zocl
 ```
 
@@ -55,10 +53,35 @@ For commands that work with a local bibliography, set the bib file with `-f/--fi
 - `add`, `show` and `remove` accept an arXiv abstract or PDF URL or an INSPIRE literature record URL, with or without a `url:` prefix; `add` also accepts a bare arXiv id
 - `get -t bib` writes the original bibliography bytes to stdout, or atomically to `-o <PATH>` after a successful download, and caches explicitly versioned source bundles in the platform user cache
 - `get` saves PDFs and sources byte for byte through a temporary file, and never overwrites without `--force`
-- `search -i` opens the arXiv browser described under [rxv](#interactive-browser)
+- `search -i` opens the [arXiv browser](#arxiv-browser)
 - `add` refuses a duplicate key (case-insensitive), or a paper whose eprint or DOI is already in the file (`--allow-duplicate` overrides the latter); an ambiguous match is refused too, each with its own exit code
 - `add` creates a missing file named by `-f` or `BIBX_FILE`; it fetches before reading the file and refuses to write if the file changed or appeared meanwhile
 - Lossless parser with spans and per-entry error recovery (`bibx-parser`)
+
+### arXiv IDs
+
+`search` and `get` take new-style (`2005.12345`) or old-style (`hep-th/9711200`) IDs, optionally versioned (`v2`) or prefixed with `arXiv:` or `eprint:`, or arxiv.org URLs (`abs`, `pdf`, `html`, `src`, `e-print` or `format` pages, scheme optional), so a link pasted from the browser works. Unversioned IDs mean the latest version. `get -t info --json` and `search --json` print `id`, `title`, `authors`, `abstract`, `published`, `updated`, `primary_category`, `categories`, `comment`, `journal_ref`, `doi`, `abs_url` and `pdf_url`.
+
+### arXiv browser
+
+`bibx search -i` opens the results in an interactive browser.
+
+Press `:` to open the full-width command palette. Each row shows the command, its shortcuts, and a description. Type to narrow the list, use `↑`/`↓` to highlight a suggestion (wrapping at the ends), and press `Tab` to complete it. `Enter` runs the typed command and `Esc` closes the palette. `←`/`→` and `Home`/`End` move the cursor in the command or title filter.
+
+| Command | Shortcut | Action |
+|---|---|---|
+| `search <query>`, `feed <category>`, `view <id>...` | | Load search results, announcements, or specific papers |
+| `next-row` / `previous-row` | `j` / `k` | Move the selection, wrapping at the ends |
+| `select-down` / `select-up` | `↓` / `↑` | Move the selection |
+| `first-row` / `last-row` | `gg` / `G` | Jump to the first or last row |
+| `next-tab` | `Tab` | Cycle through Regular, Cross-listings and Replacements in an announcement feed |
+| `scroll-down` / `scroll-up` | `Ctrl-d` / `Ctrl-u` | Scroll the abstract |
+| `filter` | `/` | Filter titles (`Enter` keeps, `Esc` clears) |
+| `download-pdf` | `p` | Download the PDF into the current directory. Run again to show the path. |
+| `redownload-pdf` | `P` | Replace an existing file or retry a failed download |
+| `copy-id` / `copy-bibtex` | `y` / `b` | Copy the ID or BibTeX entry (OSC 52): INSPIRE's entry, or arXiv's when INSPIRE has no record |
+| `open-web` | `w` | Open the abstract page |
+| `quit` | `q` / `Ctrl-c` | Quit (asks first while downloads run) |
 
 ### Local server
 
@@ -102,62 +125,6 @@ Failed calls return the JSON API's `code` and `message`. Errors for an artifact 
 - `add` fetches individual entries from INSPIRE
 - ADS is not implemented yet; see the [GitHub issues](https://github.com/binado/bibx/issues)
 - `list` decodes LaTeX where it can, for the table and for `--sort`; JSON values stay raw (see `bibx list --help`)
-
-## rxv
-
-Fetch papers, sources and metadata from arXiv.
-
-### Usage
-
-```sh
-rxv get 2005.12345                      # download the latest PDF to ./2005.12345.pdf and print the path
-rxv get hep-th/9711200v2 -t source      # source as served: ./hep-th_9711200v2.tar.gz (or .gz, .pdf)
-rxv get arxiv.org/abs/2005.12345 -o papers/   # into a directory; -o FILE also works
-rxv get 2005.12345 -o - | zathura -     # stream to stdout
-rxv view 2005.12345                     # title, authors, dates, journal, DOI, abstract
-rxv view arXiv:2005.12345v2 --json      # stable metadata fields for scripts
-rxv view 1602.03837 1706.03762v2 --json  # array in input order
-rxv view arxiv.org/html/2005.12345v1    # any arxiv.org paper URL works as the ID
-rxv view 2005.12345 --web               # open the abstract page ($BROWSER, else the system default)
-rxv search 'cat:cs.LG AND ti:diffusion' # search by category and title
-rxv search 'ti:diffusion' --sort-by submitted --sort-order desc
-rxv feed cs.LG                         # latest category announcements
-rxv feed cs.LG --json                  # announcements as JSON
-rxv                                     # interactive browser
-rxv feed gr-qc -i                       # browse a feed (also search -i, view -i)
-```
-
-IDs are new style (`2005.12345`) or old style (`hep-th/9711200`), optionally versioned (`v2`) or prefixed with `arXiv:`, or arxiv.org URLs (`abs`, `pdf`, `html`, `src`, `e-print` or `format` pages, scheme optional), so a link pasted from the browser works. Unversioned IDs mean the latest version. Run `rxv <command> --help` for options. Exit codes: 0 ok, 1 error, 2 usage.
-
-### Interactive browser
-
-Press `:` to open the full-width command palette. Each row shows the command, its shortcuts, and a description. Type to narrow the list, use `↑`/`↓` to highlight a suggestion (wrapping at the ends), and press `Tab` to complete it. `Enter` runs the typed command and `Esc` closes the palette. `←`/`→` and `Home`/`End` move the cursor in the command or title filter.
-
-| Command | Shortcut | Action |
-|---|---|---|
-| `search <query>`, `feed <category>`, `view <id>...` | | Load search results, announcements, or specific papers |
-| `next-row` / `previous-row` | `j` / `k` | Move the selection, wrapping at the ends |
-| `select-down` / `select-up` | `↓` / `↑` | Move the selection |
-| `first-row` / `last-row` | `gg` / `G` | Jump to the first or last row |
-| `next-tab` | `Tab` | Cycle through Regular, Cross-listings and Replacements in an announcement feed |
-| `scroll-down` / `scroll-up` | `Ctrl-d` / `Ctrl-u` | Scroll the abstract |
-| `filter` | `/` | Filter titles (`Enter` keeps, `Esc` clears) |
-| `download-pdf` | `p` | Download the PDF into the current directory. Run again to show the path. |
-| `redownload-pdf` | `P` | Replace an existing file or retry a failed download |
-| `copy-id` / `copy-bibtex` | `y` / `b` | Copy the ID or BibTeX entry (OSC 52): INSPIRE's entry, or arXiv's when INSPIRE has no record |
-| `open-web` | `w` | Open the abstract page |
-| `quit` | `q` / `Ctrl-c` | Quit (asks first while downloads run) |
-
-### Features
-
-- Downloads stream to a temporary file next to the destination and are renamed at the end, so an interrupted download leaves nothing behind
-- Existing files are never overwritten without `--force`
-- Source is saved byte for byte, with the extension matching its format (gzipped tar bundle, single gzipped file or PDF)
-- `view --json` prints a stable set of fields: `id`, `title`, `authors`, `abstract`, `published`, `updated`, `primary_category`, `categories`, `comment`, `journal_ref`, `doi`, `abs_url`, `pdf_url`
-- `search` returns up to 50 matches by relevance by default. Set `--limit`, `--sort-by` or `--sort-order` to change the results. Output is an ID and title per row, tab-separated when piped. `--json` has the same fields as `view --json`. Queries use [arXiv query syntax](https://info.arxiv.org/help/api/user-manual.html#51-details-of-query-construction)
-- `feed` lists the latest category announcements in arXiv's order, with the versioned ID, title and kind
-- `view` fails without printing metadata if any ID is missing. `view --web` takes exactly one ID.
-- To cite a paper, use `bibx add arxiv:<id>`: it appends INSPIRE's entry to your `.bib` file
 
 ## zocl
 

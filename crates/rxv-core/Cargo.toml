@@ -1,6 +1,6 @@
 [package]
 name = "rxv-core"
-description = "arXiv identifiers, metadata and downloads behind the rxv CLI"
+description = "arXiv identifiers, metadata and downloads behind the bibx CLI"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
