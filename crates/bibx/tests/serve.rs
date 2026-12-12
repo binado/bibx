@@ -3,11 +3,11 @@
 use std::fs;
 use std::io::Write;
 
-use rxv_core::testing::{MockServer, Reply};
+use bibx_arxiv::testing::{MockServer, Reply};
 use serde_json::{Value, json};
 
-const MALDACENA: &str = include_str!("../../rxv-core/tests/fixtures/maldacena.xml");
-const EMPTY: &str = include_str!("../../rxv-core/tests/fixtures/empty.xml");
+const MALDACENA: &str = include_str!("../../bibx-arxiv/tests/fixtures/maldacena.xml");
+const EMPTY: &str = include_str!("../../bibx-arxiv/tests/fixtures/empty.xml");
 const PDF: &[u8] = b"%PDF-1.5\n\x00\xff binary";
 
 fn gzip(bytes: &[u8]) -> Vec<u8> {

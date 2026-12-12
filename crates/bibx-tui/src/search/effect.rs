@@ -1,0 +1,226 @@
+//! Side effects, and the runner that carries them out.
+
+use std::io::{self, Write};
+use std::ops::ControlFlow;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Sender};
+use std::time::{Duration, Instant};
+
+use bibx_arxiv::{Arxiv, ArxivId, Overwrite, Query, browser_command};
+use bibx_core::Identifier;
+use bibx_core::provider::Provider;
+use bibx_core::provider::inspire::Inspire;
+use crossterm::clipboard::CopyToClipboard;
+use crossterm::execute;
+
+use crate::search::download::Downloads;
+use crate::search::update::Msg;
+
+/// Work for the runner. Replies come back as [`Msg`]s.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Effect {
+    /// Fetch the results for `query`; reply with [`Msg::Listed`].
+    Fetch(u64, Query),
+    /// Fetch the paper's BibTeX entry from INSPIRE, or from arXiv when INSPIRE has no
+    /// record; reply with [`Msg::Bibtex`].
+    FetchBibtex(ArxivId),
+    /// Put text on the terminal's clipboard.
+    Copy(String),
+    OpenUrl(String),
+    /// Queue a PDF download into the launch directory; progress comes as
+    /// [`Msg::Download`].
+    Download(ArxivId, Overwrite),
+    CancelDownloads,
+    Quit,
+}
+
+/// Where messages for [`crate::search::update::update`] go. A terminal read error ends the browser.
+pub type Inbox = Sender<io::Result<Msg>>;
+
+/// arXiv asks for this gap between requests.
+const REQUEST_GAP: Duration = Duration::from_secs(3);
+
+/// Keeps requests at least `gap` apart.
+struct Pacer {
+    gap: Duration,
+    last: Option<Instant>,
+}
+
+impl Pacer {
+    fn new(gap: Duration) -> Self {
+        Self { gap, last: None }
+    }
+
+    fn run<T>(&mut self, request: impl FnOnce() -> T) -> T {
+        if let Some(last) = self.last {
+            std::thread::sleep(self.gap.saturating_sub(last.elapsed()));
+        }
+        let result = request();
+        self.last = Some(Instant::now());
+        result
+    }
+}
+
+/// Dropping it waits for running downloads to stop.
+pub struct Runtime {
+    inbox: Inbox,
+    metadata: Sender<Job>,
+    downloads: Downloads,
+}
+
+impl Runtime {
+    pub fn new(inbox: Inbox) -> Self {
+        Self {
+            metadata: spawn_metadata_worker(inbox.clone()),
+            downloads: Downloads::start(Arc::new(Arxiv::new()), PathBuf::new(), inbox.clone()),
+            inbox,
+        }
+    }
+
+    /// Waits for running downloads to stop. A cancelled one stops at its next chunk,
+    /// or when its read times out.
+    pub fn finish(self) {
+        drop(self);
+    }
+
+    /// Carries out `effect`; [`ControlFlow::Break`] means quit.
+    pub fn run(&mut self, effect: Effect) -> ControlFlow<()> {
+        match effect {
+            Effect::Fetch(seq, query) => self.queue(Job::List(seq, query)),
+            Effect::FetchBibtex(id) => self.queue(Job::Bibtex(id)),
+            Effect::Copy(text) => {
+                let mut stdout = io::stdout();
+                let copied = execute!(stdout, CopyToClipboard::to_clipboard_from(text))
+                    .and_then(|()| stdout.flush());
+                if let Err(err) = copied {
+                    self.fail(format!("copying: {err}"));
+                }
+            }
+            Effect::OpenUrl(url) => self.open(url),
+            Effect::Download(id, overwrite) => self.downloads.push(id, overwrite),
+            Effect::CancelDownloads => self.downloads.cancel(),
+            Effect::Quit => return ControlFlow::Break(()),
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn queue(&self, job: Job) {
+        if self.metadata.send(job).is_err() {
+            self.fail("the metadata worker stopped".into());
+        }
+    }
+
+    /// Runs the browser in the background, so a slow one never blocks the screen.
+    fn open(&self, url: String) {
+        let inbox = self.inbox.clone();
+        std::thread::spawn(move || {
+            let mut command = browser_command(&url);
+            let program = command.get_program().to_string_lossy().into_owned();
+            let failure = match command
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+            {
+                Ok(status) if status.success() => return,
+                Ok(status) => format!("`{program}` failed to open {url} ({status})"),
+                Err(err) => format!("running `{program}` to open {url}: {err}"),
+            };
+            let _ = inbox.send(Ok(Msg::Failed(failure)));
+        });
+    }
+
+    fn fail(&self, message: String) {
+        let _ = self.inbox.send(Ok(Msg::Failed(message)));
+    }
+}
+
+/// A request for the metadata worker.
+enum Job {
+    List(u64, Query),
+    Bibtex(ArxivId),
+}
+
+/// One thread runs list and BibTeX requests in order. It stops when the returned
+/// sender is dropped.
+fn spawn_metadata_worker(inbox: Inbox) -> Sender<Job> {
+    let (jobs, queue) = mpsc::channel();
+    std::thread::spawn(move || {
+        let arxiv = Arxiv::new();
+        let inspire = Inspire::new();
+        let mut pacer = Pacer::new(REQUEST_GAP);
+        for job in queue {
+            let msg = match job {
+                Job::List(seq, query) => Msg::Listed {
+                    seq,
+                    result: pacer.run(|| arxiv.list(&query)).map_err(Into::into),
+                },
+                Job::Bibtex(id) => Msg::Bibtex {
+                    result: bibtex(&id, &inspire, &arxiv, &mut pacer),
+                    id,
+                },
+            };
+            if inbox.send(Ok(msg)).is_err() {
+                break;
+            }
+        }
+    });
+    jobs
+}
+
+fn bibtex(
+    id: &ArxivId,
+    inspire: &Inspire,
+    arxiv: &Arxiv,
+    pacer: &mut Pacer,
+) -> anyhow::Result<String> {
+    match inspire.fetch(&Identifier::parse(&format!("eprint:{id}"))) {
+        Ok(fetched) => Ok(fetched.entry().to_owned()),
+        Err(bibx_core::Error::NotFound(_)) => Ok(pacer.run(|| arxiv.bibtex(id))?),
+        Err(err) => Err(err.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paces_requests_apart() {
+        let gap = Duration::from_millis(50);
+        let mut pacer = Pacer::new(gap);
+        let first = pacer.run(Instant::now);
+        let second = pacer.run(Instant::now);
+        assert!(second - first >= gap);
+    }
+
+    #[test]
+    fn bibtex_prefers_inspire_and_falls_back_to_arxiv() {
+        use bibx_arxiv::testing::{MockServer, Reply};
+
+        let inspire_entry = "@article{Maldacena:1997re,\n    title = {T}\n}";
+        let arxiv_entry = "@misc{vaswani2017attention,\n    title = {A}\n}";
+        let server = MockServer::start(vec![
+            (
+                "/api/arxiv/hep-th/9711200?format=bibtex".into(),
+                Reply::bytes(200, "text/plain", inspire_entry.into()),
+            ),
+            (
+                "/api/arxiv/1706.03762?format=bibtex".into(),
+                Reply::status(404, "{}"),
+            ),
+            (
+                "/bibtex/1706.03762v2".into(),
+                Reply::bytes(200, "text/plain", arxiv_entry.into()),
+            ),
+        ]);
+        let inspire = Inspire::with_base_url(&server.url);
+        let arxiv = Arxiv::with_base_url(&server.url);
+        let mut pacer = Pacer::new(Duration::ZERO);
+        let mut fetch = |id: &str| bibtex(&id.parse().unwrap(), &inspire, &arxiv, &mut pacer);
+        assert_eq!(fetch("hep-th/9711200v2").unwrap(), inspire_entry);
+        assert_eq!(fetch("1706.03762v2").unwrap(), arxiv_entry);
+    }
+}

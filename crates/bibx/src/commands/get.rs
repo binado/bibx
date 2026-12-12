@@ -3,11 +3,11 @@ use std::io::ErrorKind;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
+use bibx_arxiv::{Artifact, Arxiv, Destination, Overwrite, Paper};
 use bibx_core::Error;
 use bibx_core::arxiv::{ArxivId, parse_id};
 use bibx_core::write::{atomic_create, atomic_write};
 use clap::{Args, ValueEnum};
-use rxv_core::{Artifact, Arxiv, Destination, Overwrite, Paper};
 
 use super::{copy_to_stdout, write_stdout};
 
@@ -122,7 +122,7 @@ fn download(args: &GetArgs, artifact: Artifact) -> anyhow::Result<()> {
         ControlFlow::Continue(())
     }) {
         Ok(path) => write_stdout("get", format!("{}\n", path.display())),
-        Err(rxv_core::Error::Exists(path)) => Err(exists(&path)),
+        Err(bibx_arxiv::Error::Exists(path)) => Err(exists(&path)),
         Err(err) => Err(err.into()),
     }
 }

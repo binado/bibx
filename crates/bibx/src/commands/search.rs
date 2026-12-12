@@ -1,7 +1,7 @@
-use clap::{ArgGroup, Args, ValueEnum, value_parser};
-use rxv_core::{
+use bibx_arxiv::{
     Arxiv, Error, Query, QueryResult, SearchOptions, SortBy, SortOrder, validate_category,
 };
+use clap::{ArgGroup, Args, ValueEnum, value_parser};
 
 use super::papers::write_list;
 

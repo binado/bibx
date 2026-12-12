@@ -6,10 +6,10 @@ use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use rxv_core::testing::{MockServer, Reply};
+use bibx_arxiv::testing::{MockServer, Reply};
 use serde_json::{Value, json};
 
-const MALDACENA: &str = include_str!("../../rxv-core/tests/fixtures/maldacena.xml");
+const MALDACENA: &str = include_str!("../../bibx-arxiv/tests/fixtures/maldacena.xml");
 
 /// A running `bibx serve`, killed when dropped.
 struct Server {

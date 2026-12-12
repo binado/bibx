@@ -1,0 +1,14 @@
+---
+source: crates/bibx-tui/src/search/view.rs
+expression: backend
+---
+"search cat:gr-qc · 3                                        "
+"▌ Black hole mergers                                     25%"
+"▌ Ada Lovelace, Charles Babbage                             "
+"  Gravitational waves                                 queued"
+"  Ada Lovelace, Charles Babbage                             "
+"  Black hole shadows                                  failed"
+"  Ada Lovelace, Charles Babbage                             "
+"                                                            "
+"                                                            "
+": commands                           ↓ 1 queued · 1 running "
