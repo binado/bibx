@@ -126,6 +126,31 @@ fn field_helpers() {
 }
 
 #[test]
+fn unicode_whitespace_keeps_token_spans_and_value_text_intact() {
+    let src =
+        "@article\u{2003}{文献\u{a0},\u{a0}title\u{2009}=\u{3000}{A\u{a0}B}, year=2024\u{202f}}";
+    let bib = parse(src);
+    let entry = bib.entries().next().unwrap();
+    assert_eq!(entry.kind.span.get(src), Some("article"));
+    assert_eq!(entry.key.span.get(src), Some("文献"));
+    let title = entry.field("title").unwrap();
+    assert_eq!(title.name.span.get(src), Some("title"));
+    assert_eq!(title.raw(src), "{A\u{a0}B}");
+    assert_eq!(entry.field("year").unwrap().raw(src), "2024");
+    assert_eq!(joined(src, &bib), src);
+}
+
+#[test]
+fn unicode_indentation_allows_recovery_at_the_next_entry() {
+    let src = "@article{bad, title {x}\n\n\u{3000}@article{good, title={y}}\n";
+    let bib = parse(src);
+    assert_eq!(keys(&bib), ["good"]);
+    let (span, _) = bib.errors().next().unwrap();
+    assert_eq!(span.text(src), "@article{bad, title {x}\n\n");
+    assert_eq!(joined(src, &bib), src);
+}
+
+#[test]
 fn entry_span_runs_from_at_to_closing_delimiter() {
     let src = "text\n  @article(k, title = {x})\ntrailing\n";
     let bib = parse(src);

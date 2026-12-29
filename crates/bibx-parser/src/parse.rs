@@ -41,14 +41,6 @@ fn closing(open: u8) -> u8 {
     if open == b'(' { b')' } else { b'}' }
 }
 
-fn is_ident_stop(b: u8) -> bool {
-    b.is_ascii_whitespace()
-        || matches!(
-            b,
-            b'{' | b'}' | b'(' | b')' | b'"' | b'=' | b',' | b'#' | b'%'
-        )
-}
-
 impl<'s> Cursor<'s> {
     fn new(src: &'s str) -> Self {
         Cursor {
@@ -87,22 +79,25 @@ impl<'s> Cursor<'s> {
 
     /// Skip whitespace and `%` comments (to the end of the line).
     fn skip_ws(&mut self) {
-        while let Some(b) = self.peek() {
-            if b == b'%' {
-                self.skip_line_comment();
-            } else if b.is_ascii_whitespace() {
-                self.pos += 1;
-            } else {
+        while let Some(rest) = self.src.get(self.pos..) {
+            self.pos += rest.len() - rest.trim_start().len();
+            if self.peek() != Some(b'%') {
                 break;
             }
+            self.skip_line_comment();
         }
     }
 
     fn take_ident(&mut self) -> Spanned<&'s str> {
+        self.take_token(|c| matches!(c, '{' | '}' | '(' | ')' | '"' | '=' | ',' | '#' | '%'))
+    }
+
+    fn take_token(&mut self, delimiter: impl Fn(char) -> bool) -> Spanned<&'s str> {
         let start = self.pos;
-        while self.peek().is_some_and(|b| !is_ident_stop(b)) {
-            self.pos += 1;
-        }
+        let rest = self.src.get(start..).unwrap_or_default();
+        self.pos += rest
+            .find(|c: char| c.is_whitespace() || delimiter(c))
+            .unwrap_or(rest.len());
         Spanned {
             span: Span::new(start, self.pos),
             value: self.text(start, self.pos),
@@ -120,26 +115,15 @@ impl<'s> Cursor<'s> {
     /// Start of the next line that begins with `@` (after optional blanks), searching from
     /// the line after `start`; the end of input when there is none.
     fn recovery_point(&self, start: usize) -> usize {
-        let mut line = match self
-            .bytes
-            .get(start..)
-            .and_then(|r| r.iter().position(|&b| b == b'\n'))
-        {
-            Some(i) => start + i + 1,
-            None => return self.bytes.len(),
-        };
-        while line < self.bytes.len() {
-            let rest = self.bytes.get(line..).unwrap_or_default();
-            let first = rest.iter().find(|&&b| b != b' ' && b != b'\t');
-            if first == Some(&b'@') {
+        let rest = self.src.get(start..).unwrap_or_default();
+        let mut line = start;
+        for text in rest.split_inclusive('\n') {
+            if line > start && text.trim_start().starts_with('@') {
                 return line;
             }
-            match rest.iter().position(|&b| b == b'\n') {
-                Some(i) => line += i + 1,
-                None => break,
-            }
+            line += text.len();
         }
-        self.bytes.len()
+        self.src.len()
     }
 
     /// At an `@`: parse one item.
@@ -210,17 +194,7 @@ impl<'s> Cursor<'s> {
     }
 
     fn take_key(&mut self, close: u8) -> Spanned<&'s str> {
-        let start = self.pos;
-        while self
-            .peek()
-            .is_some_and(|b| b != b',' && b != close && !b.is_ascii_whitespace())
-        {
-            self.pos += 1;
-        }
-        Spanned {
-            span: Span::new(start, self.pos),
-            value: self.text(start, self.pos),
-        }
+        self.take_token(|c| c == ',' || c == char::from(close))
     }
 
     fn expect_close(&mut self, close: u8) -> Result<()> {
